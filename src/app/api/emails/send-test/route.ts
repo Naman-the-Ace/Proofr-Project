@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sendTestEmail } from '@/lib/email'
+import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
 
 export async function POST(request: Request) {
   try {
@@ -54,10 +55,23 @@ export async function POST(request: Request) {
       },
     })
 
-    // Send test email to user's own email
-    const emailBody = `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${founder.matchReasons?.join(', ') || 'N/A'}`
+    // Add tracking pixel to email body
+    const trackedTextBody = addTrackingToEmailBody(
+      `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${founder.matchReasons?.join(', ') || 'N/A'}`,
+      outreachEmail.id
+    )
 
-    const result = await sendTestEmail(session.user.email, subject, emailBody)
+    const trackedHtmlBody = addTrackingToEmailHtml(
+      `${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${founder.matchReasons?.join(', ') || 'N/A'}`,
+      outreachEmail.id
+    )
+
+    const result = await sendTestEmail(
+      session.user.email,
+      subject,
+      trackedTextBody,
+      trackedHtmlBody
+    )
 
     if (!result.success) {
       return Response.json({ message: 'Failed to send email', error: result.error }, { status: 500 })
@@ -67,6 +81,7 @@ export async function POST(request: Request) {
       success: true,
       messageId: result.messageId,
       outreachEmailId: outreachEmail.id,
+      trackingEnabled: true,
     })
   } catch (error) {
     console.error('Send test email error:', error)
