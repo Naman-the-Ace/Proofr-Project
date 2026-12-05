@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Send, Mail, CheckCircle, Users, Clock, Calendar, Loader2, ArrowRight, MoreHorizontal } from 'lucide-react'
+import { Send, Mail, CheckCircle, Users, Clock, Calendar, Loader2, ArrowRight, MoreHorizontal, Download, FileSpreadsheet } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { formatDate } from '@/lib/utils'
@@ -16,6 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { exportEmailsToCSV, exportEmailsToJSON, downloadCSV, downloadJSON } from '@/lib/export'
 
 interface OutreachEmail {
   id: string
@@ -54,6 +55,7 @@ export default function OutreachPage() {
   const [emails, setEmails] = useState<OutreachEmail[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban')
+  const [isExporting, setIsExporting] = useState(false)
 
   useEffect(() => {
     loadEmails()
@@ -91,6 +93,29 @@ export default function OutreachPage() {
     }
   }
 
+  const handleExport = async (format: 'csv' | 'json') => {
+    if (emails.length === 0) {
+      toast({ title: 'No data', description: 'No emails to export', variant: 'destructive' })
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      if (format === 'csv') {
+        const csv = exportEmailsToCSV(emails)
+        downloadCSV(csv, `outreach-emails-${new Date().toISOString().split('T')[0]}.csv`)
+      } else {
+        const json = exportEmailsToJSON(emails)
+        downloadJSON(json, `outreach-emails-${new Date().toISOString().split('T')[0]}.json`)
+      }
+      toast({ title: 'Exported', description: `Emails exported as ${format.toUpperCase()}` })
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to export', variant: 'destructive' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
       DRAFT: 'bg-gray-100 text-gray-700',
@@ -121,6 +146,23 @@ export default function OutreachPage() {
           <Button variant="outline" size="sm" onClick={() => setViewMode('table')} className={viewMode === 'table' ? 'bg-primary text-primary-foreground' : ''}>
             <Mail className="mr-2 h-4 w-4" /> Table
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm">
+                <Download className="mr-2 h-4 w-4" /> Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => handleExport('csv')}>
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+                Export as CSV
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleExport('json')}>
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+                Export as JSON
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -177,7 +219,26 @@ export default function OutreachPage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>All Outreach Emails</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle>All Outreach Emails</CardTitle>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <Download className="mr-2 h-4 w-4" /> Export
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => handleExport('csv')}>
+                    <FileSpreadsheet className="mr-2 h-4 w-4" />
+                    Export as CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => handleExport('json')}>
+                    <FileSpreadsheet className="mr-2 h-4 w-4" />
+                    Export as JSON
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">

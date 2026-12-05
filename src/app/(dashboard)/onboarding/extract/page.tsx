@@ -7,9 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle, Edit2, Sparkles } from 'lucide-react'
+import { Loader2, CheckCircle, Edit2, Sparkles, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
+import { useOnboardingStore } from '@/lib/onboarding'
 
 interface FactsData {
   education: string[]
@@ -23,6 +24,7 @@ interface FactsData {
 
 export default function ExtractPage() {
   const router = useRouter()
+  const { setExtractedFacts, markStepComplete, setStep } = useOnboardingStore()
   const [facts, setFacts] = useState<FactsData>({
     education: [],
     companies: [],
@@ -47,6 +49,7 @@ export default function ExtractPage() {
         const data = await response.json()
         if (data.facts) {
           setFacts(data.facts)
+          setExtractedFacts(data.facts)
         }
       }
     } catch (error) {
@@ -67,6 +70,8 @@ export default function ExtractPage() {
       if (!response.ok) throw new Error('Failed to save')
 
       toast({ title: 'Saved', description: 'Profile updated successfully' })
+      markStepComplete(2)
+      setStep(3)
       router.push('/dashboard/onboarding/details')
     } catch (error) {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
@@ -208,6 +213,3 @@ export default function ExtractPage() {
     </div>
   )
 }
-
-// Need to import ChevronRight
-import { ChevronRight } from 'lucide-react'

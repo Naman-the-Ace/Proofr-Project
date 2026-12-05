@@ -2,6 +2,8 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { calculateMatches } from '@/lib/matching'
 
+const PAGE_SIZE = 20
+
 export async function GET(request: Request) {
   try {
     const session = await auth()
@@ -13,6 +15,8 @@ export async function GET(request: Request) {
     const sector = searchParams.get('sector')
     const location = searchParams.get('location')
     const minScore = parseFloat(searchParams.get('minScore') || '0')
+    const page = parseInt(searchParams.get('page') || '1')
+    const pageSize = parseInt(searchParams.get('pageSize') || PAGE_SIZE.toString())
 
     // Get user profile
     const userProfile = await prisma.userProfile.findUnique({
@@ -35,11 +39,16 @@ export async function GET(request: Request) {
       }
     }
 
+    // Get total count for pagination
+    const totalFounders = await prisma.founder.count({ where })
+
+    // Get founders with pagination
     const founders = await prisma.founder.findMany({
       where,
-      include: {
-        startup: true,
-      },
+      include: { startup: true },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     })
 
     // Calculate matches
@@ -70,18 +79,20 @@ export async function GET(request: Request) {
       })
     }
 
-    // Return all matches with founder data
+    // Return paginated matches with founder data
     const allMatches = await prisma.match.findMany({
       where: { userId: session.user.id },
       include: {
         founder: {
-          include: {
-            startup: true,
-          },
+          include: { startup: true },
         },
       },
       orderBy: { rank: 'asc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     })
+
+    const totalMatches = await prisma.match.count({ where: { userId: session.user.id } })
 
     return Response.json({
       matches: allMatches.map(m => ({
@@ -91,6 +102,10 @@ export async function GET(request: Request) {
           startup: m.founder.startup,
         },
       })),
+      total: totalMatches,
+      page,
+      pageSize,
+      hasMore: page * pageSize < totalMatches,
     })
   } catch (error) {
     console.error('Matches error:', error)

@@ -6,13 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react'
+import { Upload, FileText, CheckCircle, AlertCircle, Loader2, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { validatePDFFile, fileToBuffer, extractTextFromPDF } from '@/lib/pdf'
+import { useOnboardingStore } from '@/lib/onboarding'
 
 export default function UploadPage() {
   const router = useRouter()
+  const { setResumeText, markStepComplete, setStep } = useOnboardingStore()
   const [file, setFile] = useState<File | null>(null)
   const [isUploading, setIsUploading] = useState(false)
   const [dragActive, setDragActive] = useState(false)
@@ -59,6 +61,9 @@ export default function UploadPage() {
       const buffer = await fileToBuffer(file)
       const text = await extractTextFromPDF(buffer)
 
+      // Store resume text in onboarding store
+      setResumeText(text)
+
       const formData = new FormData()
       formData.append('file', file)
       formData.append('text', text)
@@ -75,6 +80,10 @@ export default function UploadPage() {
 
       const data = await response.json()
       toast({ title: 'Success', description: 'Resume uploaded successfully' })
+      
+      // Mark step 1 complete and advance to step 2
+      markStepComplete(1)
+      setStep(2)
       router.push('/dashboard/onboarding/extract')
     } catch (error: any) {
       toast({ title: 'Upload failed', description: error.message, variant: 'destructive' })

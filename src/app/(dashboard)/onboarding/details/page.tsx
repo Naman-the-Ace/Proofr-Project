@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ChevronRight, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
+import { useOnboardingStore } from '@/lib/onboarding'
 
 const SECTORS = [
   'Fintech', 'Edtech', 'SaaS', 'Consumer', 'Healthtech',
@@ -21,6 +22,7 @@ const SECTORS = [
 
 export default function DetailsPage() {
   const router = useRouter()
+  const { setAdditionalDetails, markStepComplete, setStep } = useOnboardingStore()
   const [formData, setFormData] = useState({
     hometown: '',
     highSchool: '',
@@ -38,21 +40,27 @@ export default function DetailsPage() {
 
     setIsSubmitting(true)
     try {
+      const additionalDetails = {
+        hometown: formData.hometown,
+        highSchool: formData.highSchool,
+        activities: formData.activities.split(',').map(s => s.trim()).filter(Boolean),
+        interests: formData.interests.split(',').map(s => s.trim()).filter(Boolean),
+        preferredSectors: formData.preferredSectors,
+      }
+
+      setAdditionalDetails(additionalDetails)
+
       const response = await fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hometown: formData.hometown,
-          highSchool: formData.highSchool,
-          activities: formData.activities.split(',').map(s => s.trim()).filter(Boolean),
-          interests: formData.interests.split(',').map(s => s.trim()).filter(Boolean),
-          preferredSectors: formData.preferredSectors,
-        }),
+        body: JSON.stringify(additionalDetails),
       })
 
       if (!response.ok) throw new Error('Failed to save')
 
       toast({ title: 'Profile complete!', description: 'Now finding your matches...' })
+      markStepComplete(3)
+      setStep(4)
       router.push('/dashboard/matches')
     } catch (error) {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
@@ -100,7 +108,7 @@ export default function DetailsPage() {
 
           <div>
             <Label htmlFor="activities">Activities & Extracurriculars</Label>
-            <Textarea
+              <Textarea
               id="activities"
               value={formData.activities}
               onChange={(e) => setFormData(prev => ({ ...prev, activities: e.target.value }))}

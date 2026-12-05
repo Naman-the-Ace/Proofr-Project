@@ -13,11 +13,12 @@ const transporter = nodemailer.createTransport({
 export async function sendTestEmail(
   to: string,
   subject: string,
-  body: string,
+  textBody: string,
+  htmlBody?: string,
   resumeBuffer?: Buffer
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
-    const htmlBody = body
+    const generatedHtmlBody = htmlBody || textBody
       .split('\n')
       .map(line => `<p>${line}</p>`)
       .join('')
@@ -26,8 +27,8 @@ export async function sendTestEmail(
       from: process.env.EMAIL_FROM || process.env.SMTP_USER,
       to,
       subject,
-      text: body,
-      html: htmlBody,
+      text: textBody,
+      html: generatedHtmlBody,
       attachments: resumeBuffer ? [{
         filename: 'resume.pdf',
         content: resumeBuffer,

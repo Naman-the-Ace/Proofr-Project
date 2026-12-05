@@ -1,4 +1,5 @@
 import Groq from 'groq-sdk'
+import { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
@@ -54,6 +55,59 @@ ${resumeText}
 }
 
 export async function generateColdEmail(params: {
+  userName: string
+  userEducation: string[]
+  userCompanies: string[]
+  userSkills: string[]
+  userInterests: string[]
+  userHometown: string
+  userActivities: string[]
+  founderName: string
+  founderRole: string
+  companyName: string
+  sector: string
+  founderEducation: string[]
+  founderPreviousCompanies: string[]
+  founderSkills: string[]
+  matchReasons: string[]
+  templateId?: string
+}): Promise<{ subject: string; body: string }> {
+  // Get template
+  const template = params.templateId 
+    ? DEFAULT_TEMPLATES.find(t => t.id === params.templateId) 
+    : getDefaultTemplate()
+  
+  if (!template) {
+    throw new Error('Template not found')
+  }
+
+  // Build variables for template
+  const primaryCommonality = params.matchReasons[0] || 'share a background'
+  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
+  
+  const variables = {
+    userName: params.userName,
+    founderName: params.founderName,
+    companyName: params.companyName,
+    sector: params.sector,
+    commonality: primaryCommonality,
+    userContext,
+    college: params.userEducation.find(e => params.founderEducation.some(f => f.toLowerCase().includes(e.toLowerCase()))) || 'our university',
+    previousCompany: params.userCompanies.find(c => params.founderPreviousCompanies.some(f => f.toLowerCase().includes(c.toLowerCase()))) || 'our previous company',
+    hometown: params.userHometown,
+    skills: params.userSkills.filter(s => params.founderSkills.includes(s)).slice(0, 3).join(', '),
+  }
+
+  // If using default template, use AI generation with template as guide
+  if (template.id === 'cold-outreach-v1' || !params.templateId) {
+    return generateAIColdEmail(params)
+  }
+
+  // For custom templates, render with variables
+  return renderTemplate(template, variables)
+}
+
+async function generateAIColdEmail(params: {
   userName: string
   userEducation: string[]
   userCompanies: string[]
@@ -134,5 +188,30 @@ Return ONLY valid JSON:
     }
   }
 }
+
+export async function generateColdEmailWithTemplate(
+  params: Parameters<typeof generateColdEmail>[0],
+  template: EmailTemplate
+): Promise<{ subject: string; body: string }> {
+  const primaryCommonality = params.matchReasons[0] || 'share a background'
+  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
+  
+  const variables = {
+    userName: params.userName,
+    founderName: params.founderName,
+    companyName: params.companyName,
+    sector: params.sector,
+    commonality: primaryCommonality,
+    userContext,
+    college: params.userEducation.find(e => params.founderEducation.some(f => f.toLowerCase().includes(e.toLowerCase()))) || 'our university',
+    previousCompany: params.userCompanies.find(c => params.founderPreviousCompanies.some(f => f.toLowerCase().includes(c.toLowerCase()))) || 'our previous company',
+    hometown: params.userHometown,
+    skills: params.userSkills.filter(s => params.founderSkills.includes(s)).slice(0, 3).join(', '),
+  }
+
+  return renderTemplate(template, variables)
+}
+
+export { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
 
 export default groq
