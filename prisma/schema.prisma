@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Startup {
+  id                String    @id @default(cuid())
+  name              String
+  domain            String    @unique
+  logoUrl           String?
+  website           String
+  sector            String
+  subSector         String?
+  stage             String
+  locationCity      String
+  locationState     String
+  employeeCount     Int?
+  fundingTotalUsd   Int?
+  lastFundingDate   DateTime?
+  description       String?
+  tags              String[]
+  founders          Founder[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([sector])
+  @@index([stage])
+  @@index([locationCity])
+}
+
+model Founder {
+  id                    String    @id @default(cuid())
+  startupId             String
+  startup               Startup   @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  fullName              String
+  role                  String
+  linkedinUrl           String?
+  twitterUrl            String?
+  emailPattern          String?
+  verifiedEmail         String?
+  emailConfidence       Int?
+  education             String[]
+  previousCompanies     String[]
+  skills                String[]
+  interests             String[]
+  hometown              String?
+  graduationYear        Int?
+  achievements          String[]
+  matches               Match[]
+  emails                OutreachEmail[]
+  createdAt             DateTime  @default(now())
+
+  @@index([startupId])
+  @@index([fullName])
+}
+
+model UserProfile {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  email             String    @unique
+  name              String?
+  image             String?
+  resumeText        String?
+  extractedFacts    Json?
+  education         String[]
+  companies         String[]
+  skills            String[]
+  interests         String[]
+  hometown          String?
+  highSchool        String?
+  activities        String[]
+  preferredSectors  String[]
+  matches           Match[]
+  emails            OutreachEmail[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([email])
+}
+
+model Match {
+  id              String      @id @default(cuid())
+  userId          String
+  user            UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  founderId       String
+  founder         Founder     @relation(fields: [founderId], references: [id], onDelete: Cascade)
+  score           Float
+  reasons         String[]
+  rank            Int
+  createdAt       DateTime    @default(now())
+
+  @@unique([userId, founderId])
+  @@index([userId])
+  @@index([founderId])
+  @@index([score])
+}
+
+model OutreachEmail {
+  id              String      @id @default(cuid())
+  userId          String
+  user            UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  founderId       String
+  founder         Founder     @relation(fields: [founderId], references: [id], onDelete: Cascade)
+  subject         String
+  body            String
+  status          EmailStatus @default(DRAFT)
+  sentAt          DateTime?
+  openedAt        DateTime?
+  repliedAt       DateTime?
+  meetingBookedAt DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([founderId])
+  @@index([status])
+}
+
+enum EmailStatus {
+  DRAFT
+  SENT
+  OPENED
+  REPLIED
+  MEETING_BOOKED
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  profile       UserProfile?
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}

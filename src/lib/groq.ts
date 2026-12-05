@@ -1,0 +1,138 @@
+import Groq from 'groq-sdk'
+
+const groq = new Groq({
+  apiKey: process.env.GROQ_API_KEY,
+})
+
+const MODEL = process.env.GROQ_MODEL || 'llama-3.1-8b-instant'
+
+export async function extractFactsFromResume(resumeText: string): Promise<any> {
+  const prompt = `
+You are an expert at extracting structured information from resumes. Extract the following facts from the resume text below.
+
+Return ONLY valid JSON with these exact keys:
+{
+  "education": ["degree, institution, year"],
+  "companies": ["company name, role, duration"],
+  "skills": ["skill1", "skill2", ...],
+  "interests": ["interest1", "interest2", ...],
+  "hometown": "city, state",
+  "highSchool": "high school name, location",
+  "activities": ["activity1", "activity2", ...]
+}
+
+If a field is not found, return an empty array or empty string.
+
+Resume text:
+${resumeText}
+`
+
+  const completion = await groq.chat.completions.create({
+    messages: [
+      { role: 'system', content: 'You extract structured data from resumes. Return only valid JSON.' },
+      { role: 'user', content: prompt },
+    ],
+    model: MODEL,
+    temperature: 0.1,
+    max_tokens: 1000,
+    response_format: { type: 'json_object' },
+  })
+
+  try {
+    return JSON.parse(completion.choices[0].message.content || '{}')
+  } catch {
+    return {
+      education: [],
+      companies: [],
+      skills: [],
+      interests: [],
+      hometown: '',
+      highSchool: '',
+      activities: [],
+    }
+  }
+}
+
+export async function generateColdEmail(params: {
+  userName: string
+  userEducation: string[]
+  userCompanies: string[]
+  userSkills: string[]
+  userInterests: string[]
+  userHometown: string
+  userActivities: string[]
+  founderName: string
+  founderRole: string
+  companyName: string
+  sector: string
+  founderEducation: string[]
+  founderPreviousCompanies: string[]
+  founderSkills: string[]
+  matchReasons: string[]
+}): Promise<{ subject: string; body: string }> {
+  const userBackground = `
+Education: ${params.userEducation.join(', ') || 'Not specified'}
+Companies: ${params.userCompanies.join(', ') || 'Not specified'}
+Skills: ${params.userSkills.join(', ') || 'Not specified'}
+Interests: ${params.userInterests.join(', ') || 'Not specified'}
+Hometown: ${params.userHometown || 'Not specified'}
+Activities: ${params.userActivities.join(', ') || 'Not specified'}
+`
+
+  const founderBackground = `
+Company: ${params.companyName} (${params.sector})
+Role: ${params.founderRole}
+Education: ${params.founderEducation.join(', ') || 'Not specified'}
+Previous: ${params.founderPreviousCompanies.join(', ') || 'Not specified'}
+Skills: ${params.founderSkills.join(', ') || 'Not specified'}
+`
+
+  const prompt = `
+You are writing a cold email from ${params.userName} to ${params.founderName}.
+
+USER BACKGROUND:
+${userBackground}
+
+FOUNDER BACKGROUND:
+${founderBackground}
+
+COMMONALITIES FOUND: ${params.matchReasons.join('; ')}
+
+Write a concise, personal cold email (max 120 words) that:
+1. Opens with the SPECIFIC commonality (first sentence must reference it)
+2. Shows genuine interest in their company (mention something specific about the company)
+3. Has a clear, low-friction ask (15-min call / coffee chat)
+4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
+5. Signs with the user's name
+
+Subject line format: [Commonality] | ${params.userName} interested in ${params.companyName}
+
+Return ONLY valid JSON:
+{
+  "subject": "subject line here",
+  "body": "email body here"
+}
+`
+
+  const completion = await groq.chat.completions.create({
+    messages: [
+      { role: 'system', content: 'You write personalized cold emails. Return only valid JSON.' },
+      { role: 'user', content: prompt },
+    ],
+    model: MODEL,
+    temperature: 0.7,
+    max_tokens: 500,
+    response_format: { type: 'json_object' },
+  })
+
+  try {
+    return JSON.parse(completion.choices[0].message.content || '{}')
+  } catch {
+    return {
+      subject: `${params.matchReasons[0] || 'Connection'} | ${params.userName} interested in ${params.companyName}`,
+      body: `Hi ${params.founderName},\n\nI noticed we both ${params.matchReasons[0]?.toLowerCase() || 'share a background'}. As a ${params.userCompanies[0]?.split(',')[0] || 'professional'} interested in ${params.sector}, I've been following ${params.companyName}'s work in ${params.sector.toLowerCase()}.\n\nWould you be open to a 15-min call to discuss your journey? I'd love to learn from your experience.\n\nBest,\n${params.userName}`,
+    }
+  }
+}
+
+export default groq
