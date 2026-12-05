@@ -133,7 +133,7 @@ export function generateMatchesReport(matches: Match[]): string {
     m.reasons.forEach(r => {
       reasonCounts[r] = (reasonCounts[r] || 0) + 1
     })
-  }
+  })
 
   const topReasons = Object.entries(reasonCounts)
     .sort(([, a], [, b]) => b - a)

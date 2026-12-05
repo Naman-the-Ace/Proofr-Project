@@ -172,12 +172,6 @@ export default function MatchesPage() {
             <Loader2 className={cn('mr-2 h-4 w-4', isLoading && 'animate-spin')} />
             Refresh
           </Button>
-          <Button variant="outline" onClick={() => setViewMode('grid')} className={viewMode === 'grid' ? 'bg-primary text-primary-foreground' : ''}>
-            Grid
-          </Button>
-          <Button variant="outline" onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'bg-primary text-primary-foreground' : ''}>
-            List
-          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" disabled={isExporting || allMatches.length === 0}>
@@ -388,19 +382,17 @@ function MatchCard({ match, viewMode }: { match: Match; viewMode: 'grid' | 'list
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
               <Link href={`/dashboard/profile/${founder.id}`} className="font-semibold text-lg hover:text-primary">
                 {founder.fullName}
               </Link>
               <Badge variant="outline" className="text-xs">{founder.role}</Badge>
             </div>
-            <div className="flex items-center gap-1 text-sm text-muted-foreground flex-wrap">
+            <div className="flex items-center gap-1 text-sm text-muted-foreground">
               <Building2 className="h-3 w-3" />
               <Link href={`/dashboard/profile/${founder.id}`} className="font-medium hover:text-primary">
                 {startup.name}
               </Link>
-              <span>•</span>
-              <Badge variant="secondary" className="text-xs">{startup.sector}</Badge>
             </div>
             <div className="flex items-center gap-1 text-sm text-muted-foreground">
               <MapPin className="h-3 w-3" />
@@ -459,8 +451,4 @@ function MatchCard({ match, viewMode }: { match: Match; viewMode: 'grid' | 'list
       {cardContent}
     </Card>
   )
-}
-
-function ScrollArea({ children }: { children: React.ReactNode }) {
-  return <div className="overflow-x-auto">{children}</div>
 }
