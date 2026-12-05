@@ -1,5 +1,4 @@
 {
-  "rootDirectory": ".",
   "buildCommand": "next build",
   "devCommand": "next dev",
   "installCommand": "npm install",
