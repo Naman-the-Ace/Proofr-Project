@@ -102,6 +102,7 @@ NEXTAUTH_URL="http://localhost:3000"
 GITHUB_ID="your-github-client-id"
 GITHUB_SECRET="your-github-client-secret"
 
+
 # LLM (Groq - FREE)
 GROQ_API_KEY="gsk_..."
 GROQ_MODEL="qwen/qwen3.8-27b"
@@ -127,6 +128,8 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 > Gmail rejects app-password SMTP authentication from Vercel's datacenter IPs with `535-5.7.8`, even when the same credentials work locally. Set `RESEND_API_KEY` in production so sending goes over HTTPS instead. `GET /api/health` reports which transport is active and whether it is reachable.
 >
 > `TEST_RECIPIENT_EMAIL` is only consulted when the `from` address is a Resend sandbox domain (`@resend.dev`). Resend restricts sandbox sends to the account owner's own address, so the override routes test sends there. With a verified sending domain the signed-in user's own address is used, and the variable is ignored.
+>
+> **`NEXTAUTH_URL` must be the deployed origin in production.** Auth.js builds the GitHub authorization request from it, so if it still says `http://localhost:3000` the OAuth callback is sent to the user's own machine and sign-in silently fails. Set it to your live URL, and set the GitHub OAuth app's callback URL to `<NEXTAUTH_URL>/api/auth/callback/github`. `npm run smoke` asserts this, so the mistake cannot come back unnoticed.
 
 ## 📁 Project Structure
 

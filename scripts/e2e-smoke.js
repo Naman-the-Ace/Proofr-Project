@@ -64,6 +64,41 @@ async function api(pathname, options = {}) {
   return { status: response.status, body }
 }
 
+async function checkOAuthFlow() {
+  const csrfResponse = await fetch(BASE_URL + '/api/auth/csrf')
+  const csrfBody = await csrfResponse.json()
+  const csrfCookie = (csrfResponse.headers.getSetCookie?.() || [])
+    .map(cookie => cookie.split(';')[0])
+    .join('; ')
+
+  const form = new URLSearchParams({
+    csrfToken: csrfBody.csrfToken || '',
+    callbackUrl: `${BASE_URL}/matches`,
+    json: 'true',
+  })
+
+  const response = await fetch(`${BASE_URL}/api/auth/signin/github`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: csrfCookie,
+    },
+    body: form.toString(),
+    redirect: 'manual',
+  })
+
+  const location = response.headers.get('location') || ''
+  const redirectUri = new URL(location).searchParams.get('redirect_uri') || ''
+
+  return {
+    status: response.status,
+    pointsAtGitHub: location.startsWith('https://github.com/login/oauth/authorize'),
+    redirectUri,
+    clientId: new URL(location).searchParams.get('client_id') || '',
+    scope: new URL(location).searchParams.get('scope') || '',
+  }
+}
+
 async function cleanup() {
   const user = await prisma.user.findUnique({ where: { email: TEST_EMAIL } })
   if (!user) return
@@ -124,6 +159,25 @@ async function main() {
       'session resolves from database session cookie',
       session.status === 200 && session.body?.user?.email === TEST_EMAIL,
       `status=${session.status} email=${session.body?.user?.email}`
+    )
+
+    const oauth = await checkOAuthFlow()
+    record(
+      'GitHub sign-in builds an authorization request on the deployed origin',
+      oauth.status === 302 &&
+        oauth.pointsAtGitHub &&
+        oauth.clientId.length > 0 &&
+        oauth.scope.includes('user:email') &&
+        oauth.redirectUri.startsWith(BASE_URL),
+      `status=${oauth.status} redirect_uri=${oauth.redirectUri}`
+    )
+
+    const providers = await api('/api/auth/providers')
+    record(
+      'auth provider advertises the deployed callback URL',
+      providers.status === 200 &&
+        providers.body?.github?.callbackUrl?.startsWith(BASE_URL),
+      `callbackUrl=${providers.body?.github?.callbackUrl}`
     )
 
     const profile = await api('/api/profile')

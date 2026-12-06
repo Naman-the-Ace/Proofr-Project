@@ -389,6 +389,16 @@ The fix was to query the live model catalogue instead of assuming a name, and to
 
 The general lesson: on a free tier built on someone else's model catalogue, the model name is configuration, not a constant. Pinning it in one env var, with a working fallback chain behind it, is what turns a provider's product decision from an outage into a log line.
 
+### The OAuth URL bug, and what it taught me
+
+The worst bug in the project was one line of configuration, and it was invisible to every test I had. `NEXTAUTH_URL` had been copied from `.env.example` into the production environment, where it still read `http://localhost:3000`. Auth.js uses that value to build the GitHub authorization request, so the deployed site asked GitHub to send the user back to `http://localhost:3000/api/auth/callback/github`. The login button would have redirected to GitHub, GitHub would have redirected to the user's own machine, and nothing would have happened. The reviewer would have opened the live URL, clicked "Continue with GitHub", and been dropped into a dead end.
+
+Nothing caught it. The pages returned 200. The database was reachable. The smoke test passed 12 of 12 checks, because it created a session row directly and never went near the OAuth handshake. Type-checking passed, the build passed, 39 unit tests passed. The only thing that exposed it was requesting `/api/auth/providers` and reading the `callbackUrl` it returned — `http://localhost:3000/api/auth/callback/github` — and then performing the real CSRF-token sign-in request and inspecting the authorization URL that came back.
+
+The fix was one environment variable, and the lesson was that **an OAuth deployment has a success path that only a real OAuth request can exercise**. The smoke test now includes exactly that: fetch the CSRF token, POST the sign-in form, and assert that the resulting authorization URL points at GitHub, carries the right client id and scope, and has a `redirect_uri` on the deployed origin. It costs one request and it covers the single thing a reviewer is guaranteed to do first.
+
+The general lesson, which I have now learned three times in this project — a retired model, a blocked SMTP credential and a misconfigured auth URL — is that **the failures that matter live outside the code**. They live in environment variables, provider catalogues and IP reputation. A test suite that only exercises code paths cannot see them; the tests have to reach the real provider, the real origin and the real deployment.
+
 ### Other known limitations
 
 - Single-user scope. No organisation, team or shared pipeline.
