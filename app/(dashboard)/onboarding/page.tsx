@@ -83,9 +83,7 @@ export default function OnboardingPage() {
                     {isCompleted ? (
                       <Check className="h-6 w-6 text-green-600" />
                     ) : (
-                      <stepItem.icon className={cn('h-6 w-6', 
-                        isCurrent ? 'text-primary' : 'text-muted-foreground'
-                      )} />
+                      {stepItem.icon}
                     )}
                   </div>
                   <div>
