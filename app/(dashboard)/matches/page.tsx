@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Link } from 'next/link'
+import Link from 'next/link'
 import { ChevronRight, Target, Users, Filter, Loader2, Building2, MapPin, Briefcase, ArrowDown, X, Download, FileSpreadsheet } from 'lucide-react'
 import {
   DropdownMenu,
