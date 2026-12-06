@@ -127,7 +127,16 @@ export async function verifyEmailConfig(): Promise<{ ok: boolean; error: string 
       })
 
       if (!response.ok) {
-        const message = `Resend responded with ${response.status}`
+        const payload = (await response.json().catch(() => ({}))) as {
+          message?: string
+          name?: string
+        }
+
+        if (payload.name === 'restricted_api_key') {
+          return { ok: true, error: null }
+        }
+
+        const message = payload.message || `Resend responded with ${response.status}`
         console.error('Resend verification failed:', message)
         return { ok: false, error: message }
       }
