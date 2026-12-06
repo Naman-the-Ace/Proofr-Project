@@ -1,20 +1,20 @@
 'use client'
 
+import { Suspense, useState } from 'react'
 import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Github, Mail, Lock, AlertCircle } from 'lucide-react'
-import { useState } from 'react'
-import { toast } from '@/hooks/use-toast'
 
-export default function LoginPage() {
+function LoginForm() {
   const searchParams = useSearchParams()
   const callbackUrl = searchParams.get('callbackUrl') || '/dashboard/matches'
   const error = searchParams.get('error')
   const [isLoading, setIsLoading] = useState(false)
 
   const handleGitHubSignIn = () => {
+    setIsLoading(true)
     signIn('github', { callbackUrl })
   }
 
@@ -45,7 +45,7 @@ export default function LoginPage() {
             size="lg"
           >
             <Github className="h-5 w-5" />
-            Continue with GitHub
+            {isLoading ? 'Redirecting to GitHub...' : 'Continue with GitHub'}
           </Button>
 
           <div className="relative">
@@ -53,19 +53,14 @@ export default function LoginPage() {
               <span className="w-full border-t" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card px-2 text-muted-foreground">Or continue with email</span>
+              <span className="bg-card px-2 text-muted-foreground">Single sign-on</span>
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            className="w-full gap-2"
-            size="lg"
-            onClick={() => signIn('email', { callbackUrl })}
-          >
-            <Mail className="h-5 w-5" />
-            Email magic link
-          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            We use GitHub for authentication. Your password is never shared with us, and
+            you can revoke access at any time from your GitHub settings.
+          </p>
         </CardContent>
         <CardFooter className="flex flex-col space-y-4">
           <p className="text-xs text-center text-muted-foreground">
@@ -87,5 +82,13 @@ export default function LoginPage() {
         </CardFooter>
       </Card>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   )
 }

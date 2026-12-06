@@ -1,14 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle, Edit2, Sparkles, ChevronRight } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Loader2, Sparkles, ChevronRight } from 'lucide-react';
 import { toast } from '@/hooks/use-toast'
 import { useOnboardingStore } from '@/lib/onboarding'
 
@@ -38,11 +36,7 @@ export default function ExtractPage() {
   const [editing, setEditing] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
 
-  useEffect(() => {
-    loadFacts()
-  }, [])
-
-  const loadFacts = async () => {
+  const loadFacts = useCallback(async () => {
     try {
       const response = await fetch('/api/profile')
       if (response.ok) {
@@ -57,7 +51,11 @@ export default function ExtractPage() {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [setExtractedFacts])
+
+  useEffect(() => {
+    loadFacts()
+  }, [loadFacts])
 
   const handleSave = async () => {
     try {
@@ -73,7 +71,7 @@ export default function ExtractPage() {
       markStepComplete(2)
       setStep(3)
       router.push('/dashboard/onboarding/details')
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
     }
   }
@@ -84,10 +82,14 @@ export default function ExtractPage() {
   }
 
   const saveEdit = () => {
-    if (editing) {
-      setFacts(prev => ({ ...prev, [editing]: editValue }))
-      setEditing(null)
+    if (!editing) return
+    const key = editing as keyof FactsData
+    if (Array.isArray(facts[key])) {
+      addArrayItem(key, editValue)
+    } else {
+      setFacts(prev => ({ ...prev, [key]: editValue }))
     }
+    setEditing(null)
   }
 
   const addArrayItem = (field: keyof FactsData, value: string) => {

@@ -1,15 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Separator } from '@/components/ui/separator'
 import { Building2, MapPin, GraduationCap, Briefcase, Mail, Linkedin, Twitter, Sparkles, Loader2, CheckCircle, Send } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { generateColdEmail } from '@/lib/email-generation'
 
@@ -39,6 +38,8 @@ interface FounderProfile {
     locationState: string
     description: string | null
     logoUrl: string | null
+    employeeCount: number | null
+    fundingTotalUsd: number | null
   }
   matchReasons: string[]
 }
@@ -52,22 +53,22 @@ export default function ProfilePage() {
   const [isGeneratingEmail, setIsGeneratingEmail] = useState(false)
   const [generatedEmail, setGeneratedEmail] = useState<{ subject: string; body: string } | null>(null)
 
-  useEffect(() => {
-    loadFounder()
-  }, [founderId])
-
-  const loadFounder = async () => {
+  const loadFounder = useCallback(async () => {
     try {
       const response = await fetch(`/api/founders/${founderId}`)
       if (!response.ok) throw new Error('Failed to load founder')
       const data = await response.json()
       setFounder(data.founder)
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to load profile', variant: 'destructive' })
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [founderId])
+
+  useEffect(() => {
+    loadFounder()
+  }, [loadFounder])
 
   const handleGenerateEmail = async () => {
     if (!founder) return
@@ -98,7 +99,7 @@ export default function ProfilePage() {
 
       setGeneratedEmail(email)
       toast({ title: 'Email generated', description: 'Review and edit before sending' })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to generate email', variant: 'destructive' })
     } finally {
       setIsGeneratingEmail(false)
@@ -106,7 +107,7 @@ export default function ProfilePage() {
   }
 
   const handleSendTest = async () => {
-    if (!generatedEmail) return
+    if (!generatedEmail || !founder) return
     try {
       const response = await fetch('/api/emails/send-test', {
         method: 'POST',
@@ -120,7 +121,7 @@ export default function ProfilePage() {
 
       if (!response.ok) throw new Error('Failed to send')
       toast({ title: 'Test email sent', description: 'Check your inbox' })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to send test email', variant: 'destructive' })
     }
   }
@@ -175,7 +176,7 @@ export default function ProfilePage() {
                 <Badge variant="secondary">{founder.role}</Badge>
               </div>
               <div className="flex items-center gap-4 mt-1 text-muted-foreground">
-                <Link href={`/dashboard/profile/${founder.startup.id}`} className="font-medium hover:text-primary flex items-center gap-1">
+                <Link href={`/dashboard/profile/${founder.id}`} className="font-medium hover:text-primary flex items-center gap-1">
                   <Building2 className="h-4 w-4" />
                   {startup.name}
                 </Link>
@@ -426,12 +427,12 @@ export default function ProfilePage() {
                   </div>
                 ) : (
                   <div className="text-center py-12">
-                    <p className="text-muted-foreground mb-4">Click "Generate Email" to create a personalized cold email based on your commonalities with {founder.fullName}</p>
+                    <p className="text-muted-foreground mb-4">Click &ldquo;Generate Email&rdquo; to create a personalized cold email based on your commonalities with {founder.fullName}</p>
                     <div className="bg-muted/50 p-4 rounded-lg text-left text-sm">
                       <p className="font-medium mb-2">Email will include:</p>
                       <ul className="space-y-1 text-muted-foreground">
                         <li>• Opens with your specific commonality</li>
-                        <li>• References {founder.startup.name}'s work in {founder.startup.sector.toLowerCase()}</li>
+                        <li>• References {founder.startup.name}&rsquo;s work in {founder.startup.sector.toLowerCase()}</li>
                         <li>• Clear, low-friction ask (15-min call)</li>
                         <li>• Your name and attachment mention</li>
                       </ul>
@@ -446,6 +447,3 @@ export default function ProfilePage() {
     </div>
   )
 }
-
-// Need to import Link
-import Link from 'next/link'

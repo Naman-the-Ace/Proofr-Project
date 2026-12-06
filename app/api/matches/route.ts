@@ -1,6 +1,9 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { calculateMatches } from '@/lib/matching'
+import type { Prisma } from '@prisma/client'
+
+export const dynamic = 'force-dynamic'
 
 const PAGE_SIZE = 20
 
@@ -28,19 +31,13 @@ export async function GET(request: Request) {
     }
 
     // Build founder query
-    const where: any = {}
-    if (sector) {
-      where.startup = { sector }
-    }
-    if (location) {
+    const where: Prisma.FounderWhereInput = {}
+    if (sector || location) {
       where.startup = {
-        ...where.startup,
-        locationCity: { contains: location, mode: 'insensitive' },
+        ...(sector ? { sector } : {}),
+        ...(location ? { locationCity: { contains: location, mode: 'insensitive' } } : {}),
       }
     }
-
-    // Get total count for pagination
-    const totalFounders = await prisma.founder.count({ where })
 
     // Get founders with pagination
     const founders = await prisma.founder.findMany({

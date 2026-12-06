@@ -1,13 +1,13 @@
 'use client'
 
 import { useState, useCallback } from 'react'
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import Link from 'next/link'
-import { ChevronRight, Target, Users, Filter, Loader2, Building2, MapPin, Briefcase, ArrowDown, X, Download, FileSpreadsheet } from 'lucide-react'
+import { ChevronRight, Target, Users, Filter, Loader2, Building2, MapPin, ArrowDown, X, Download, FileSpreadsheet } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { exportMatchesToCSV, exportMatchesToJSON, downloadCSV, downloadJSON } from '@/lib/export'
 
 interface Match {
@@ -38,6 +37,7 @@ interface Match {
     emailPattern: string | null
     verifiedEmail: string | null
     emailConfidence: number | null
+    linkedinUrl: string | null
     education: string[]
     previousCompanies: string[]
     skills: string[]
@@ -71,6 +71,7 @@ interface Filters {
 }
 
 const PAGE_SIZE = 20
+const ALL_FILTER = '__all__'
 
 async function fetchMatches(filters: Filters, page: number): Promise<MatchesResponse> {
   const params = new URLSearchParams()
@@ -91,7 +92,6 @@ export default function MatchesPage() {
     location: '',
     minScore: 0,
   })
-  const [localMatches, setLocalMatches] = useState<Match[]>([])
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
 
   // Infinite query for pagination
@@ -131,9 +131,6 @@ export default function MatchesPage() {
   const hasActiveFilters = filters.sector || filters.location || filters.minScore > 0
   const [isExporting, setIsExporting] = useState(false)
 
-  // Handle filter changes with debounce
-  const debouncedFilters = filters // In production, add debounce
-
   const handleExport = async (format: 'csv' | 'json') => {
     if (allMatches.length === 0) {
       toast({ title: 'No data', description: 'No matches to export', variant: 'destructive' })
@@ -150,7 +147,7 @@ export default function MatchesPage() {
         downloadJSON(json, `founder-matches-${new Date().toISOString().split('T')[0]}.json`)
       }
       toast({ title: 'Exported', description: `Matches exported as ${format.toUpperCase()}` })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to export', variant: 'destructive' })
     } finally {
       setIsExporting(false)
@@ -207,22 +204,22 @@ export default function MatchesPage() {
               Filters:
             </label>
             
-            <Select value={filters.sector} onValueChange={v => handleFilterChange({ sector: v })}>
+            <Select value={filters.sector || ALL_FILTER} onValueChange={v => handleFilterChange({ sector: v === ALL_FILTER ? '' : v })}>
               <SelectTrigger className="w-[180px]">
                 <SelectValue placeholder="All sectors" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All sectors</SelectItem>
+                <SelectItem value={ALL_FILTER}>All sectors</SelectItem>
                 {sectors.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
               </SelectContent>
             </Select>
 
-            <Select value={filters.location} onValueChange={v => handleFilterChange({ location: v })}>
+            <Select value={filters.location || ALL_FILTER} onValueChange={v => handleFilterChange({ location: v === ALL_FILTER ? '' : v })}>
               <SelectTrigger className="w-[180px]">
                 <SelectValue placeholder="All locations" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All locations</SelectItem>
+                <SelectItem value={ALL_FILTER}>All locations</SelectItem>
                 {locations.map(l => <SelectItem key={l} value={l}>{l}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -334,7 +331,7 @@ export default function MatchesPage() {
           {/* End of results */}
           {!hasNextPage && allMatches.length > 0 && (
             <div className="mt-8 text-center text-muted-foreground">
-              <p>You've seen all {allMatches.length} matches</p>
+              <p>You&rsquo;ve seen all {allMatches.length} matches</p>
             </div>
           )}
         </>

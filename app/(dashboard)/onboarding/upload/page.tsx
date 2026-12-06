@@ -4,12 +4,10 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Upload, FileText, CheckCircle, AlertCircle, Loader2, ChevronRight } from 'lucide-react'
+import { Upload, CheckCircle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
-import { validatePDFFile, fileToBuffer } from '@/lib/pdf-client'
+import { validatePDFFile, fileToBase64 } from '@/lib/pdf-client'
 import { useOnboardingStore } from '@/lib/onboarding'
 
 export default function UploadPage() {
@@ -58,11 +56,11 @@ export default function UploadPage() {
 
     setIsUploading(true)
     try {
-      const buffer = await fileToBuffer(file)
+      const buffer = await fileToBase64(file)
 
       const formData = new FormData()
       formData.append('file', file)
-      formData.append('buffer', buffer.toString('base64'))
+      formData.append('buffer', buffer)
 
       const response = await fetch('/api/upload', {
         method: 'POST',
@@ -74,15 +72,13 @@ export default function UploadPage() {
         throw new Error(error.message || 'Upload failed')
       }
 
-      const data = await response.json()
       toast({ title: 'Success', description: 'Resume uploaded successfully' })
-      
       // Mark step 1 complete and advance to step 2
       markStepComplete(1)
       setStep(2)
       router.push('/dashboard/onboarding/extract')
-    } catch (error: any) {
-      toast({ title: 'Upload failed', description: error.message || 'Upload failed', variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Upload failed', description: error instanceof Error ? error.message : 'Upload failed', variant: 'destructive' })
     } finally {
       setIsUploading(false)
     }
@@ -92,7 +88,7 @@ export default function UploadPage() {
     <div className="max-w-2xl mx-auto">
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Upload Your Resume</h1>
-        <p className="text-muted-foreground mt-2">Upload a PDF resume. We'll extract your education, experience, skills, and more.</p>
+            <p className="text-muted-foreground mt-2">Upload a PDF resume. We&rsquo;ll extract your education, experience, skills, and more.</p>
       </div>
 
       <Card className={cn('transition-all', dragActive && 'ring-2 ring-primary')}>

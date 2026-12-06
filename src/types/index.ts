@@ -1,5 +1,4 @@
 import { DefaultSession } from 'next-auth'
-import { JWT } from 'next-auth/jwt'
 
 declare module 'next-auth' {
   interface Session {
@@ -9,22 +8,6 @@ declare module 'next-auth' {
       name?: string | null
       image?: string | null
     } & DefaultSession['user']
-  }
-
-  interface User {
-    id: string
-    email: string
-    name?: string | null
-    image?: string | null
-  }
-}
-
-declare module 'next-auth/jwt' {
-  interface JWT {
-    id: string
-    email: string
-    name?: string | null
-    image?: string | null
   }
 }
 
@@ -51,6 +34,7 @@ export interface MatchResult {
     emailPattern: string | null
     verifiedEmail: string | null
     emailConfidence: number | null
+    linkedinUrl: string | null
     education: string[]
     previousCompanies: string[]
     skills: string[]
@@ -75,6 +59,10 @@ export interface EmailDraft {
   subject: string
   body: string
   status: 'DRAFT' | 'SENT' | 'OPENED' | 'REPLIED' | 'MEETING_BOOKED'
+  sentAt: string | null
+  openedAt: string | null
+  repliedAt: string | null
+  meetingBookedAt: string | null
   founder: {
     fullName: string
     role: string

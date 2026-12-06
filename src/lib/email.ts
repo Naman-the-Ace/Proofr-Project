@@ -4,10 +4,10 @@ const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: false,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
+  auth:
+    process.env.SMTP_USER && process.env.SMTP_PASS
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+      : undefined,
 })
 
 export async function sendTestEmail(
@@ -37,9 +37,9 @@ export async function sendTestEmail(
     })
 
     return { success: true, messageId: info.messageId }
-  } catch (error: any) {
+  } catch (error) {
     console.error('Email send error:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: error instanceof Error ? error.message : 'Unknown email error' }
   }
 }
 

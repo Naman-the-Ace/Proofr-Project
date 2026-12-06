@@ -5,8 +5,7 @@ import { useSession, signOut } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Menu, LogOut, User, Settings } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { LogOut, User, Settings } from 'lucide-react';
 
 export function Header() {
   const { data: session } = useSession()

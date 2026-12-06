@@ -7,7 +7,17 @@ const groq = new Groq({
 
 const MODEL = process.env.GROQ_MODEL || 'llama-3.1-8b-instant'
 
-export async function extractFactsFromResume(resumeText: string): Promise<any> {
+export type ExtractedFacts = {
+  education: string[]
+  companies: string[]
+  skills: string[]
+  interests: string[]
+  hometown: string
+  highSchool: string
+  activities: string[]
+}
+
+export async function extractFactsFromResume(resumeText: string): Promise<ExtractedFacts> {
   const prompt = `
 You are an expert at extracting structured information from resumes. Extract the following facts from the resume text below.
 

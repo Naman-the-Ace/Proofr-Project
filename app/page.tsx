@@ -18,20 +18,18 @@ export default function HomePage() {
               Cold Email Tool for <span className="text-primary">Indian Startups</span>
             </h1>
             <p className="text-lg md:text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
-              Find the right founders, generate personalized cold emails based on what you have in common, and track your outreach. Like Mapped, but for India's startup ecosystem.
+              Find the right founders, generate personalized cold emails based on what you have in common, and track your outreach. Like Mapped, but for India&rsquo;s startup ecosystem.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link href="/login">
-                <Button size="lg" className="w-full sm:w-auto" asChild>
-                  <Link href="/login">Start Free - Sign in with GitHub</Link>
-                </Button>
-              </Link>
-              <Link href="#how-it-works">
-                <Button size="lg" variant="outline" className="w-full sm:w-auto">
+              <Button size="lg" className="w-full sm:w-auto" asChild>
+                <Link href="/login">Start Free - Sign in with GitHub</Link>
+              </Button>
+              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
+                <Link href="#how-it-works">
                   See How It Works
                   <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
           </div>
         </div>
@@ -122,11 +120,9 @@ export default function HomePage() {
           <p className="text-lg mb-8 max-w-2xl mx-auto opacity-90">
             Join early users finding their dream roles at Indian startups. Free to start, no credit card required.
           </p>
-          <Link href="/login">
-            <Button size="lg" variant="secondary" className="w-full sm:w-auto" asChild>
-              <Link href="/login">Get Started Free</Link>
-            </Button>
-          </Link>
+          <Button size="lg" variant="secondary" className="w-full sm:w-auto" asChild>
+            <Link href="/login">Get Started Free</Link>
+          </Button>
         </div>
       </section>
     </div>

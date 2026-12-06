@@ -10,11 +10,7 @@ export function generateTrackingPixelHtml(emailId: string): string {
   return `<img src="${url}" alt="" width="1" height="1" style="display:none;" />`
 }
 
-export async function recordEmailOpen(emailId: string, metadata?: {
-  ip?: string
-  userAgent?: string
-  location?: string
-}): Promise<void> {
+export async function recordEmailOpen(emailId: string): Promise<void> {
   try {
     await prisma.outreachEmail.update({
       where: { id: emailId },

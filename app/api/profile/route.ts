@@ -1,6 +1,8 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 
+export const dynamic = 'force-dynamic'
+
 export async function GET() {
   try {
     const session = await auth()
@@ -17,6 +19,7 @@ export async function GET() {
     }
 
     return Response.json({
+      name: profile.name,
       facts: {
         education: profile.education,
         companies: profile.companies,

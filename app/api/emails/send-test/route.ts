@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { sendTestEmail } from '@/lib/email'
 import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
 
+export const dynamic = 'force-dynamic'
+
 export async function POST(request: Request) {
   try {
     const session = await auth()
@@ -17,52 +19,60 @@ export async function POST(request: Request) {
     }
 
     // Get founder and user profile
-    const [founder, userProfile] = await Promise.all([
-      prisma.founder.findUnique({
-        where: { id: founderId },
-        include: { startup: true },
-      }),
-      prisma.userProfile.findUnique({
-        where: { userId: session.user.id },
-      }),
-    ])
+    const founder = await prisma.founder.findUnique({
+      where: { id: founderId },
+      include: { startup: true },
+    })
 
     if (!founder) {
       return Response.json({ message: 'Founder not found' }, { status: 404 })
     }
 
     // Create or update outreach email record
-    const outreachEmail = await prisma.outreachEmail.upsert({
+    const existingEmail = await prisma.outreachEmail.findFirst({
+      where: { userId: session.user.id, founderId },
+    })
+
+    const outreachEmail = existingEmail
+      ? await prisma.outreachEmail.update({
+          where: { id: existingEmail.id },
+          data: {
+            subject,
+            body,
+            status: 'SENT',
+            sentAt: new Date(),
+          },
+        })
+      : await prisma.outreachEmail.create({
+          data: {
+            userId: session.user.id,
+            founderId,
+            subject,
+            body,
+            status: 'SENT',
+            sentAt: new Date(),
+          },
+        })
+
+    // Match reasons live on the Match record, not on the Founder
+    const match = await prisma.match.findUnique({
       where: {
         userId_founderId: {
           userId: session.user.id,
           founderId,
         },
       },
-      update: {
-        subject,
-        body,
-        status: 'SENT',
-        sentAt: new Date(),
-      },
-      create: {
-        userId: session.user.id,
-        founderId,
-        subject,
-        body,
-        status: 'SENT',
-        sentAt: new Date(),
-      },
     })
+    const matchReasonsText = match?.reasons.join(', ') || 'N/A'
 
     // Add tracking pixel to email body
     const trackedTextBody = addTrackingToEmailBody(
-      `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${founder.matchReasons?.join(', ') || 'N/A'}`,
+      `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${matchReasonsText}`,
       outreachEmail.id
     )
 
     const trackedHtmlBody = addTrackingToEmailHtml(
-      `${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${founder.matchReasons?.join(', ') || 'N/A'}`,
+      `${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${matchReasonsText}`,
       outreachEmail.id
     )
 

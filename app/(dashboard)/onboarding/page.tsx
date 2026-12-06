@@ -1,19 +1,18 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
-import { Check, ChevronRight, FileText, User, Target, Mail, Loader2 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Check, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useOnboardingStore, ONBOARDING_STEPS, getOnboardingProgress } from '@/lib/onboarding'
 
 export default function OnboardingPage() {
-  const router = useRouter()
   const { data: session } = useSession()
-  const { step, completedSteps, setStep, markStepComplete } = useOnboardingStore()
+  const { step, completedSteps } = useOnboardingStore()
 
   if (!session) return null
 
@@ -83,7 +82,9 @@ export default function OnboardingPage() {
                     {isCompleted ? (
                       <Check className="h-6 w-6 text-green-600" />
                     ) : (
-                      {stepItem.icon}
+                      <stepItem.icon className={cn('h-6 w-6',
+                        isCurrent ? 'text-primary' : 'text-muted-foreground'
+                      )} />
                     )}
                   </div>
                   <div>
@@ -143,5 +144,3 @@ export default function OnboardingPage() {
     </div>
   )
 }
-
-import { Badge } from '@/components/ui/badge'

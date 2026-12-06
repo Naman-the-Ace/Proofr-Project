@@ -1,0 +1,16 @@
+{
+  "name": "Proofr - Cold Email Tool for Indian Startups",
+  "short_name": "Proofr",
+  "description": "Find the right founders, generate personalized cold emails, and track your outreach.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1a1a2e",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

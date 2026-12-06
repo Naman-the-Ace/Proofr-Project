@@ -2,6 +2,8 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { generateColdEmail } from '@/lib/groq'
 
+export const dynamic = 'force-dynamic'
+
 export async function POST(request: Request) {
   try {
     const session = await auth()
@@ -58,26 +60,30 @@ export async function POST(request: Request) {
     })
 
     // Update or create outreach email
-    await prisma.outreachEmail.upsert({
-      where: {
-        userId_founderId: {
+    const existingEmail = await prisma.outreachEmail.findFirst({
+      where: { userId: session.user.id, founderId },
+    })
+
+    if (existingEmail) {
+      await prisma.outreachEmail.update({
+        where: { id: existingEmail.id },
+        data: {
+          subject: email.subject,
+          body: email.body,
+          status: 'DRAFT',
+        },
+      })
+    } else {
+      await prisma.outreachEmail.create({
+        data: {
           userId: session.user.id,
           founderId,
+          subject: email.subject,
+          body: email.body,
+          status: 'DRAFT',
         },
-      },
-      update: {
-        subject: email.subject,
-        body: email.body,
-        status: 'DRAFT',
-      },
-      create: {
-        userId: session.user.id,
-        founderId,
-        subject: email.subject,
-        body: email.body,
-        status: 'DRAFT',
-      },
-    })
+      })
+    }
 
     return Response.json({ email })
   } catch (error) {

@@ -4,9 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Send, Mail, CheckCircle, Users, Clock, Calendar, Loader2, ArrowRight, MoreHorizontal, Download, FileSpreadsheet } from 'lucide-react'
+import { Mail, Users, MoreHorizontal, Download, FileSpreadsheet } from 'lucide-react';
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { formatDate } from '@/lib/utils'
@@ -67,14 +65,14 @@ export default function OutreachPage() {
       if (!response.ok) throw new Error('Failed to load emails')
       const data = await response.json()
       setEmails(data.emails || [])
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to load outreach', variant: 'destructive' })
     } finally {
       setIsLoading(false)
     }
   }
 
-  const updateStatus = async (emailId: string, newStatus: string) => {
+  const updateStatus = async (emailId: string, newStatus: OutreachEmail['status']) => {
     try {
       const response = await fetch(`/api/emails/${emailId}`, {
         method: 'PATCH',
@@ -85,10 +83,10 @@ export default function OutreachPage() {
       if (!response.ok) throw new Error('Failed to update')
 
       setEmails(prev => prev.map(e =>
-        e.id === emailId ? { ...e, status: newStatus as any } : e
+        e.id === emailId ? { ...e, status: newStatus } : e
       ))
       toast({ title: 'Updated', description: `Status changed to ${newStatus}` })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to update status', variant: 'destructive' })
     }
   }
@@ -109,7 +107,7 @@ export default function OutreachPage() {
         downloadJSON(json, `outreach-emails-${new Date().toISOString().split('T')[0]}.json`)
       }
       toast({ title: 'Exported', description: `Emails exported as ${format.toUpperCase()}` })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to export', variant: 'destructive' })
     } finally {
       setIsExporting(false)
@@ -223,8 +221,9 @@ export default function OutreachPage() {
               <CardTitle>All Outreach Emails</CardTitle>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm">
-                    <Download className="mr-2 h-4 w-4" /> Export
+                  <Button variant="outline" size="sm" disabled={isExporting}>
+                    <Download className="mr-2 h-4 w-4" />
+                    {isExporting ? 'Exporting...' : 'Export'}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -323,7 +322,7 @@ function OutreachCard({
   getStatusColor,
 }: {
   email: OutreachEmail
-  onStatusChange: (id: string, status: string) => void
+  onStatusChange: (id: string, status: OutreachEmail['status']) => void
   getStatusColor: (status: string) => string
 }) {
   return (
@@ -347,7 +346,7 @@ function OutreachCard({
         <span>{email.sentAt ? formatDate(email.sentAt) : 'Draft'}</span>
         <select
           value={email.status}
-          onChange={e => onStatusChange(email.id, e.target.value)}
+          onChange={e => onStatusChange(email.id, e.target.value as OutreachEmail['status'])}
           className="px-2 py-1 text-xs border border-input rounded bg-background"
         >
           {['DRAFT', 'SENT', 'OPENED', 'REPLIED', 'MEETING_BOOKED'].map(s => (

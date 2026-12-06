@@ -103,6 +103,14 @@ export function renderTemplate(template: EmailTemplate, variables: Record<string
     body = body.replace(regex, value)
   }
 
+  body = body.replace(/{{(\w+)\.(\w+)\(\)}}/g, (_match, key: string, method: string) => {
+    const value = variables[key]
+    if (value === undefined) return ''
+    if (method === 'toLowerCase') return value.toLowerCase()
+    if (method === 'toUpperCase') return value.toUpperCase()
+    return value
+  })
+
   return { subject, body }
 }
 

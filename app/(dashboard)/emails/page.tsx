@@ -2,14 +2,13 @@
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Send, Edit2, RefreshCw, ChevronRight, Mail, CheckCircle, Loader2 } from 'lucide-react'
+import { Edit2, RefreshCw, Mail, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 
@@ -52,7 +51,7 @@ export default function EmailsPage() {
       if (!response.ok) throw new Error('Failed to load emails')
       const data = await response.json()
       setEmails(data.emails || [])
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to load emails', variant: 'destructive' })
     } finally {
       setIsLoading(false)
@@ -84,7 +83,7 @@ export default function EmailsPage() {
       const newEmail = await response.json()
       setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject: newEmail.subject, body: newEmail.body } : e))
       toast({ title: 'Regenerated', description: 'New email generated' })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to regenerate email', variant: 'destructive' })
     }
   }
@@ -108,7 +107,7 @@ export default function EmailsPage() {
       setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject: editSubject, body: editBody } : e))
       setEditingId(null)
       toast({ title: 'Saved', description: 'Email updated' })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to save email', variant: 'destructive' })
     }
   }
@@ -129,7 +128,7 @@ export default function EmailsPage() {
 
       setEmails(prev => prev.map(e => e.id === email.id ? { ...e, status: 'SENT', sentAt: new Date().toISOString() } : e))
       toast({ title: 'Test email sent', description: 'Check your inbox' })
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to send test email', variant: 'destructive' })
     }
   }

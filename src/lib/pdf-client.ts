@@ -8,7 +8,13 @@ export function validatePDFFile(file: File): { valid: boolean; error?: string } 
   return { valid: true }
 }
 
-export async function fileToBuffer(file: File): Promise<Buffer> {
+export async function fileToBase64(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer()
-  return Buffer.from(arrayBuffer)
+  const bytes = new Uint8Array(arrayBuffer)
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(binary)
 }

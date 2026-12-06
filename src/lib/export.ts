@@ -1,6 +1,6 @@
-import { Match, OutreachEmail } from '@/types'
+import type { MatchResult, EmailDraft } from '@/types'
 
-export function exportMatchesToCSV(matches: Match[]): string {
+export function exportMatchesToCSV(matches: MatchResult[]): string {
   const headers = [
     'Rank',
     'Founder Name',
@@ -49,7 +49,7 @@ export function exportMatchesToCSV(matches: Match[]): string {
   return [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
 }
 
-export function exportEmailsToCSV(emails: OutreachEmail[]): string {
+export function exportEmailsToCSV(emails: EmailDraft[]): string {
   const headers = [
     'Status',
     'Founder Name',
@@ -100,11 +100,11 @@ export function downloadCSV(content: string, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-export function exportMatchesToJSON(matches: Match[]): string {
+export function exportMatchesToJSON(matches: MatchResult[]): string {
   return JSON.stringify(matches, null, 2)
 }
 
-export function exportEmailsToJSON(emails: OutreachEmail[]): string {
+export function exportEmailsToJSON(emails: EmailDraft[]): string {
   return JSON.stringify(emails, null, 2)
 }
 
@@ -121,7 +121,7 @@ export function downloadJSON(content: string, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-export function generateMatchesReport(matches: Match[]): string {
+export function generateMatchesReport(matches: MatchResult[]): string {
   const total = matches.length
   const avgScore = matches.reduce((sum, m) => sum + m.score, 0) / total
   const sectors = [...new Set(matches.map(m => m.founder.startup.sector))]

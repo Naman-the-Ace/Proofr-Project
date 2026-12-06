@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { extractFactsFromResume } from '@/lib/groq'
 import pdfParse from 'pdf-parse'
 
+export const dynamic = 'force-dynamic'
+
 export async function POST(request: Request) {
   try {
     const session = await auth()
@@ -54,6 +56,7 @@ export async function POST(request: Request) {
         hometown: facts.hometown || '',
         highSchool: facts.highSchool || '',
         activities: facts.activities || [],
+        preferredSectors: [],
       },
     })
 

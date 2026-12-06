@@ -1,9 +1,10 @@
-import { UserProfile, Founder } from '@prisma/client'
+import { UserProfile, Founder, Startup } from '@prisma/client'
 
 interface MatchResult {
   founderId: string
   score: number
   reasons: string[]
+  rank: number
 }
 
 function normalizeCollege(education: string[]): string[] {
@@ -48,8 +49,8 @@ function normalizeCompany(companies: string[]): string[] {
 }
 
 export function calculateMatches(
-  user: UserProfile & { matches?: any[] },
-  founders: (Founder & { startup?: any })[]
+  user: UserProfile,
+  founders: (Founder & { startup: Startup })[]
 ): MatchResult[] {
   const results: MatchResult[] = []
 
@@ -78,20 +79,22 @@ export function calculateMatches(
     const founderCompanies = normalizeCompany(founder.previousCompanies)
     const commonCompanies = userCompanies.filter(uc => founderCompanies.some(fc => fc.includes(uc) || uc.includes(fc)))
     if (commonCompanies.length > 0) {
-      score += 0.25 * Math.min(commonCompanies.length, 2) / 2
+      score += 0.25
       reasons.push(`Worked at: ${commonCompanies.slice(0, 2).join(', ')}`)
     }
 
     // 3. Location match (15% city, 8% state)
-    const founderHometown = founder.hometown?.toLowerCase() || ''
+    const founderHometownRaw = founder.hometown || ''
+    const founderHometown = founderHometownRaw.toLowerCase()
     const founderState = founderHometown.split(',')[1]?.trim() || ''
-    
+    const founderStateRaw = founderHometownRaw.split(',')[1]?.trim() || ''
+
     if (userHometown && founderHometown && userHometown === founderHometown) {
       score += 0.15
-      reasons.push(`From ${founder.hometown}`)
+      reasons.push(`From ${founderHometownRaw}`)
     } else if (userState && founderState && userState === founderState) {
       score += 0.08
-      reasons.push(`Same state: ${founderState}`)
+      reasons.push(`Same state: ${founderStateRaw}`)
     }
 
     // 4. Skills overlap (15%)
@@ -99,7 +102,7 @@ export function calculateMatches(
     const skillOverlap = jaccardSimilarity(userSkills, founderSkills)
     if (skillOverlap > 0) {
       score += 0.15 * skillOverlap
-      const commonSkills = userSkills.filter(s => founderSkills.includes(s))
+      const commonSkills = founder.skills.filter(fs => userSkills.includes(fs.toLowerCase()))
       if (commonSkills.length > 0) {
         reasons.push(`Skills: ${commonSkills.slice(0, 3).join(', ')}`)
       }
@@ -110,7 +113,7 @@ export function calculateMatches(
     const interestOverlap = jaccardSimilarity(userInterests, founderInterests)
     if (interestOverlap > 0) {
       score += 0.10 * interestOverlap
-      const commonInterests = userInterests.filter(i => founderInterests.includes(i))
+      const commonInterests = founder.interests.filter(fi => userInterests.includes(fi.toLowerCase()))
       if (commonInterests.length > 0) {
         reasons.push(`Interests: ${commonInterests.slice(0, 2).join(', ')}`)
       }
@@ -127,6 +130,7 @@ export function calculateMatches(
         founderId: founder.id,
         score: Math.round(score * 100) / 100,
         reasons: reasons.length > 0 ? reasons : ['General relevance'],
+        rank: 0,
       })
     }
   }

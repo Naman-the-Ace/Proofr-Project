@@ -1,5 +1,6 @@
-import { prisma } from '@/lib/prisma'
 import { recordEmailOpen } from '@/lib/tracking'
+
+export const dynamic = 'force-dynamic'
 
 export async function GET(
   request: Request,
@@ -8,9 +9,7 @@ export async function GET(
   const emailId = params.id
 
   // Record the open
-  await recordEmailOpen(emailId, {
-    userAgent: request.headers.get('user-agent') || undefined,
-  })
+  await recordEmailOpen(emailId)
 
   // Return 1x1 transparent GIF
   const gifBuffer = Buffer.from(

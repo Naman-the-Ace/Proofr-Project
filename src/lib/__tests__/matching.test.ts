@@ -154,6 +154,7 @@ describe('Matching Algorithm', () => {
         previousCompanies: ['Amazon'],
         hometown: 'Seattle, WA',
         skills: ['C++'],
+        startup: { ...createMockFounder().startup, sector: 'Healthtech' },
       })
 
       const matches = calculateMatches(user as any, [perfectMatch, partialMatch, noMatch] as any)
@@ -180,7 +181,7 @@ describe('Matching Algorithm', () => {
       expect(matches[2].rank).toBe(3)
     })
 
-    it('should handle empty arrays gracefully', () => {
+    it('should return no matches when there are no commonalities', () => {
       const user = createMockUser({
         education: [],
         companies: [],
@@ -193,9 +194,7 @@ describe('Matching Algorithm', () => {
 
       const matches = calculateMatches(user as any, [founder as any])
 
-      expect(matches).toHaveLength(1)
-      expect(matches[0].score).toBe(0)
-      expect(matches[0].reasons).toEqual(['General relevance'])
+      expect(matches).toHaveLength(0)
     })
 
     it('should normalize college names (IIT variants)', () => {
@@ -228,6 +227,7 @@ describe('Matching Algorithm', () => {
         previousCompanies: ['Facebook'],
         hometown: 'San Francisco, CA',
         skills: ['Java'],
+        interests: [],
         startup: { ...createMockFounder().startup, sector: 'Healthtech' },
       })
 

@@ -9,7 +9,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ChevronRight, Sparkles } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { useOnboardingStore } from '@/lib/onboarding'
 
@@ -68,7 +67,7 @@ export default function DetailsPage() {
       markStepComplete(3)
       setStep(4)
       router.push('/dashboard/matches')
-    } catch (error) {
+    } catch {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
     } finally {
       setIsSubmitting(false)

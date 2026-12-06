@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
               </div>
               <CardTitle>Something went wrong</CardTitle>
               <CardDescription>
-                We caught an error and things aren't working as expected.
+                We caught an error and things aren&rsquo;t working as expected.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
