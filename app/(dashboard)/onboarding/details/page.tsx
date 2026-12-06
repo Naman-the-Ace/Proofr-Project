@@ -137,9 +137,8 @@ export default function DetailsPage() {
           <div>
             <Label>Preferred Sectors *</Label>
             <Select
-              value={formData.preferredSectors as unknown as string}
-              onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value as unknown as string[] }))}
-              multiple
+              value={formData.preferredSectors[0] || ''}
+              onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value ? [value] : [] }))}
             >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select sectors you're interested in..." />
