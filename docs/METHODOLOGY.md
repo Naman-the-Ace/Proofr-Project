@@ -272,7 +272,16 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 
 ### Data model
 
-Eight models: `User`, `Account`, `Session`, `UserProfile`, `Startup`, `Founder`, `Match`, `OutreachEmail`, plus `VerificationToken` for NextAuth. `Match` is unique on `(userId, founderId)` so re-running matching cannot create duplicates. `OutreachEmail` tracks the funnel with an `EmailStatus` enum — `DRAFT`, `SENT`, `OPENED`, `REPLIED`, `MEETING_BOOKED` — and carries `sentAt`, `openedAt`, `repliedAt` and `meetingBookedAt` timestamps. Open tracking works through a 1×1 transparent GIF served by `/api/track/open/[id]`, which stamps `openedAt` the first time the pixel is fetched.
+Nine models: `User`, `Account`, `Session`, `UserProfile`, `Startup`, `Founder`, `Match`, `OutreachEmail`, plus `VerificationToken` for NextAuth. `Match` is unique on `(userId, founderId)` so re-running matching cannot create duplicates. `OutreachEmail` tracks the funnel with an `EmailStatus` enum — `DRAFT`, `SENT`, `OPENED`, `REPLIED`, `MEETING_BOOKED` — and carries `sentAt`, `openedAt`, `repliedAt` and `meetingBookedAt` timestamps. Open tracking works through a 1×1 transparent GIF served by `/api/track/open/[id]`, which stamps `openedAt` the first time the pixel is fetched.
+
+`Match` and `OutreachEmail` both hang off `User`, not `UserProfile`. They originally hung off `UserProfile`, which made the `userId` column ambiguous — one `User` id and one `UserProfile` id, both strings, both usable as a foreign key. Every API route passed `session.user.id`, which is the `User` id, so every write to `Match` was rejected by the database on the `Match_userId_fkey` constraint and the matches list returned a 500. Pointing both relations at `User` removed the ambiguity instead of papering over it with a profile lookup in every handler. It is the kind of bug that a build, a type-check and 28 passing unit tests all missed, because every one of them stops short of the actual foreign key.
+
+### Verification
+
+The thing that caught the foreign key bug was a smoke test that runs against the live deployment with a real database session: create a user, log in, write a profile, generate matches, read a founder, generate an email through the model, list the drafts, send a test email, then delete every record it created. It asserts on the response body, not on the status code alone, so a 200 that returns the wrong shape fails.
+
+It found two production-only failures that no local test could have found — the foreign key mismatch and a model that had been retired by the provider — because it ran against the real database, the real auth flow and the real model catalogue. That is the argument for keeping a live smoke test next to the unit tests, and it now lives in `scripts/e2e-smoke.js`.
+
 
 ### Security
 
@@ -369,6 +378,14 @@ So the email layer now has two transports, selected by environment:
 - **Resend HTTP API** — used in production when `RESEND_API_KEY` is present. An HTTPS call to a transactional email API has no IP-reputation heuristics and no port-587 throttling, and its free tier (3,000 emails/month) covers the MVP's entire volume.
 
 `/api/health` reports which transport is active and whether it is reachable, so the difference between "wrong credentials" and "wrong network" is visible in one request instead of a stack trace. This is a small piece of engineering that paid for itself immediately: the failure mode that would otherwise have been discovered by a reviewer clicking "send test email" is now visible, explained and fixable in one variable.
+
+### The decommissioned model problem, and what it taught me
+
+The email generator was originally written against Groq's `llama-3.1-8b-instant`. Partway through the build that model was retired, and every generation request started returning `404 model_not_found`. The endpoint degraded to a 500 rather than to a worse email, which at least made the failure loud.
+
+The fix was to query the live model catalogue instead of assuming a name, and to stop treating any single model name as permanent. `src/lib/groq.ts` now tries the configured model, falls back through two other currently-available models, and as a last resort calls the primary model without JSON mode and extracts the object out of the response text. The model actually in use is `qwen/qwen3.8-27b`, chosen because it supports JSON mode at both temperatures the app uses (0.1 for extraction, 0.7 for drafting) — the `gpt-oss` models on the same provider reject JSON mode at the higher temperature — and because it produced a draft that opened on the matched commonality rather than on filler.
+
+The general lesson: on a free tier built on someone else's model catalogue, the model name is configuration, not a constant. Pinning it in one env var, with a working fallback chain behind it, is what turns a provider's product decision from an outage into a log line.
 
 ### Other known limitations
 

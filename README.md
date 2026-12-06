@@ -82,6 +82,14 @@ RUN_CATCHALL_TEST=1 npm run verify:emails       # also detect catch-all domains
 
 It needs `DATABASE_URL` and, for the SMTP stage, `SMTP_USER` / `SMTP_PASS`.
 
+### Smoke testing a deployment
+
+```bash
+npm run smoke
+```
+
+`npm run smoke` drives the live deployment end to end with a real database session: it creates a throwaway user, walks the profile → onboarding → matches → founder → email generation → drafts → test send path, asserts on response bodies rather than status codes alone, and deletes every record it created. It is the check that catches the bugs unit tests cannot — a foreign key that the database rejects, a model the provider has retired, a transport that works locally but is blocked from the deployment's IP range. Point it somewhere else with `SMOKE_BASE_URL`.
+
 ### Environment Variables
 
 ```env
