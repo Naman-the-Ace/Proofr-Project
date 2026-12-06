@@ -1,5 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { jsonSafe } from '@/lib/json'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,12 +29,12 @@ export async function GET() {
     })
     const reasonsByFounder = new Map(matches.map(m => [m.founderId, m.reasons]))
 
-    return Response.json({
+    return Response.json(jsonSafe({
       emails: emails.map(email => ({
         ...email,
         matchReasons: reasonsByFounder.get(email.founderId) ?? [],
       })),
-    })
+    }))
   } catch (error) {
     console.error('Emails fetch error:', error)
     return Response.json({ message: 'Failed to load emails' }, { status: 500 })

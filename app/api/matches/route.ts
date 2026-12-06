@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { calculateMatches } from '@/lib/matching'
+import { jsonSafe } from '@/lib/json'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -91,7 +92,7 @@ export async function GET(request: Request) {
 
     const totalMatches = await prisma.match.count({ where: { userId: session.user.id } })
 
-    return Response.json({
+    return Response.json(jsonSafe({
       matches: allMatches.map(m => ({
         ...m,
         founder: {
@@ -103,7 +104,7 @@ export async function GET(request: Request) {
       page,
       pageSize,
       hasMore: page * pageSize < totalMatches,
-    })
+    }))
   } catch (error) {
     console.error('Matches error:', error)
     return Response.json({ message: 'Failed to load matches' }, { status: 500 })

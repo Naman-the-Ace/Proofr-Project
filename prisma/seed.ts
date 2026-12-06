@@ -64,6 +64,11 @@ function parseArray(str: string): string[] {
   return str.split(';').map(s => s.trim()).filter(Boolean)
 }
 
+function parseFunding(str: string): bigint | null {
+  if (!str || !str.trim()) return null
+  return BigInt(str.trim())
+}
+
 async function main() {
   console.log('🌱 Starting database seed...')
   
@@ -80,8 +85,16 @@ async function main() {
   const startups = parseCSV(csvContent)
   
   console.log(`📊 Found ${startups.length} startups in CSV`)
-  
+
+  const seenDomains = new Set<string>()
+
   for (const s of startups) {
+    if (seenDomains.has(s.domain)) {
+      console.warn(`⚠️  Skipping duplicate domain: ${s.domain} (${s.name})`)
+      continue
+    }
+    seenDomains.add(s.domain)
+
     try {
       const startup = await prisma.startup.upsert({
         where: { domain: s.domain },
@@ -93,7 +106,7 @@ async function main() {
           locationCity: s.location_city,
           locationState: s.location_state,
           employeeCount: parseInt(s.employee_count) || null,
-          fundingTotalUsd: parseInt(s.funding_total_usd) || null,
+          fundingTotalUsd: parseFunding(s.funding_total_usd),
           lastFundingDate: s.last_funding_date ? new Date(s.last_funding_date) : null,
           description: s.description,
           tags: [s.sector, s.sub_sector, s.stage].filter(Boolean),
@@ -108,7 +121,7 @@ async function main() {
           locationCity: s.location_city,
           locationState: s.location_state,
           employeeCount: parseInt(s.employee_count) || null,
-          fundingTotalUsd: parseInt(s.funding_total_usd) || null,
+          fundingTotalUsd: parseFunding(s.funding_total_usd),
           lastFundingDate: s.last_funding_date ? new Date(s.last_funding_date) : null,
           description: s.description,
           tags: [s.sector, s.sub_sector, s.stage].filter(Boolean),
@@ -172,7 +185,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 1000,
-      fundingTotalUsd: 750000000,
+      fundingTotalUsd: BigInt(750000000),
       lastFundingDate: new Date('2023-08-01'),
       description: 'Payment gateway for India',
       tags: ['Fintech', 'Payments', 'Unicorn'],
@@ -200,7 +213,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 500,
-      fundingTotalUsd: 800000000,
+      fundingTotalUsd: BigInt(800000000),
       lastFundingDate: new Date('2023-04-01'),
       description: 'Credit card bill pay & rewards',
       tags: ['Fintech', 'Consumer Finance', 'Unicorn'],
@@ -228,7 +241,7 @@ async function seedSampleData() {
       locationCity: 'Mumbai',
       locationState: 'Maharashtra',
       employeeCount: 800,
-      fundingTotalUsd: 1400000000,
+      fundingTotalUsd: BigInt(1400000000),
       lastFundingDate: new Date('2023-08-01'),
       description: '10-min grocery delivery',
       tags: ['Quick Commerce', 'Grocery', 'Unicorn'],
@@ -256,7 +269,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 2000,
-      fundingTotalUsd: 1200000000,
+      fundingTotalUsd: BigInt(1200000000),
       lastFundingDate: new Date('2022-09-01'),
       description: 'Reselling platform for small businesses',
       tags: ['Social Commerce', 'Reselling', 'Unicorn'],
@@ -284,7 +297,7 @@ async function seedSampleData() {
       locationCity: 'Noida',
       locationState: 'Uttar Pradesh',
       employeeCount: 1500,
-      fundingTotalUsd: 200000000,
+      fundingTotalUsd: BigInt(200000000),
       lastFundingDate: new Date('2022-06-01'),
       description: 'Affordable JEE/NEET prep',
       tags: ['Edtech', 'Test Prep', 'Unicorn'],
@@ -312,7 +325,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 1200,
-      fundingTotalUsd: 0,
+      fundingTotalUsd: BigInt(0),
       lastFundingDate: null,
       description: 'Zero-commission stock broker',
       tags: ['Fintech', 'Brokerage', 'Bootstrapped'],
@@ -340,7 +353,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 800,
-      fundingTotalUsd: 500000000,
+      fundingTotalUsd: BigInt(500000000),
       lastFundingDate: new Date('2023-10-01'),
       description: 'Stock & mutual fund investing',
       tags: ['Fintech', 'Investment', 'Unicorn'],
@@ -368,7 +381,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 600,
-      fundingTotalUsd: 300000000,
+      fundingTotalUsd: BigInt(300000000),
       lastFundingDate: new Date('2022-11-01'),
       description: 'Credit card for young India',
       tags: ['Fintech', 'Consumer Credit', 'Unicorn'],
@@ -396,7 +409,7 @@ async function seedSampleData() {
       locationCity: 'Bengaluru',
       locationState: 'Karnataka',
       employeeCount: 3000,
-      fundingTotalUsd: 850000000,
+      fundingTotalUsd: BigInt(850000000),
       lastFundingDate: new Date('2022-08-01'),
       description: 'Live classes for competitive exams',
       tags: ['Edtech', 'Online Learning', 'Unicorn'],
@@ -424,7 +437,7 @@ async function seedSampleData() {
       locationCity: 'Delhi',
       locationState: 'Delhi',
       employeeCount: 400,
-      fundingTotalUsd: 200000000,
+      fundingTotalUsd: BigInt(200000000),
       lastFundingDate: new Date('2023-04-01'),
       description: 'Affordable audio wearables',
       tags: ['Consumer', 'Audio', 'Unicorn'],

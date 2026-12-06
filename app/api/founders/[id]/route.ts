@@ -1,5 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { jsonSafe } from '@/lib/json'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,12 +35,12 @@ export async function GET(
       },
     })
 
-    return Response.json({
+    return Response.json(jsonSafe({
       founder: {
         ...founder,
         matchReasons: match?.reasons || [],
       },
-    })
+    }))
   } catch (error) {
     console.error('Founder fetch error:', error)
     return Response.json({ message: 'Failed to load founder' }, { status: 500 })

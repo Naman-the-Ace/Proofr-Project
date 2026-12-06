@@ -19,7 +19,7 @@ model Startup {
   locationCity      String
   locationState     String
   employeeCount     Int?
-  fundingTotalUsd   Int?
+  fundingTotalUsd   BigInt?
   lastFundingDate   DateTime?
   description       String?
   tags              String[]
