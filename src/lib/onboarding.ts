@@ -1,3 +1,4 @@
+import { FileText, User, Target, Mail } from 'lucide-react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -70,8 +71,8 @@ export function getOnboardingProgress(completedSteps: number[]): number {
 }
 
 export const ONBOARDING_STEPS = [
-  { id: 1, title: 'Upload Resume', href: '/dashboard/onboarding/upload', description: 'Upload your CV for AI fact extraction' },
-  { id: 2, title: 'Review Facts', href: '/dashboard/onboarding/extract', description: 'Review and confirm extracted information' },
-  { id: 3, title: 'Add Details', href: '/dashboard/onboarding/details', description: 'Add hometown, activities, and preferences' },
-  { id: 4, title: 'Find Founders', href: '/dashboard/matches', description: 'Get matched with relevant startup founders' },
+  { id: 1, title: 'Upload Resume', href: '/dashboard/onboarding/upload', description: 'Upload your CV for AI fact extraction', icon: <FileText className="w-4 h-4" /> },
+  { id: 2, title: 'Review Facts', href: '/dashboard/onboarding/extract', description: 'Review and confirm extracted information', icon: <User className="w-4 h-4" /> },
+  { id: 3, title: 'Add Details', href: '/dashboard/onboarding/details', description: 'Add hometown, activities, and preferences', icon: <Target className="w-4 h-4" /> },
+  { id: 4, title: 'Find Founders', href: '/dashboard/matches', description: 'Get matched with relevant startup founders', icon: <Mail className="w-4 h-4" /> },
 ] as const
