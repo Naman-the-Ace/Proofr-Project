@@ -95,7 +95,7 @@ export default function HomePage() {
             />
             <BenefitCard
               title="Frugal & Open Source"
-              description="Built with open-source models (Groq/Llama-3.1) and free tiers. $0 running cost. No vendor lock-in. Deploy on Vercel free tier."
+              description="Built with open-source models (Groq / Qwen3.8) and free tiers. $0 running cost. No vendor lock-in. Deploy on Vercel free tier."
             />
             <BenefitCard
               title="Personalized Emails"

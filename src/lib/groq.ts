@@ -1,11 +1,52 @@
 import Groq from 'groq-sdk'
 import { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
+import { extractJsonObject } from './json'
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
 })
 
-const MODEL = process.env.GROQ_MODEL || 'llama-3.1-8b-instant'
+const MODEL = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b'
+
+const FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']
+
+type JsonCompletionParams = {
+  messages: { role: 'system' | 'user'; content: string }[]
+  temperature: number
+  maxTokens: number
+}
+
+async function createJsonCompletion(params: JsonCompletionParams): Promise<string> {
+  const models = [MODEL, ...FALLBACK_MODELS.filter((model) => model !== MODEL)]
+  let lastError: unknown
+
+  for (const model of models) {
+    try {
+      const completion = await groq.chat.completions.create({
+        messages: params.messages,
+        model,
+        temperature: params.temperature,
+        max_tokens: params.maxTokens,
+        response_format: { type: 'json_object' },
+      })
+      return completion.choices[0].message.content || ''
+    } catch (error) {
+      lastError = error
+    }
+  }
+
+  try {
+    const completion = await groq.chat.completions.create({
+      messages: params.messages,
+      model: MODEL,
+      temperature: params.temperature,
+      max_tokens: params.maxTokens,
+    })
+    return extractJsonObject(completion.choices[0].message.content || '')
+  } catch {
+    throw lastError
+  }
+}
 
 export type ExtractedFacts = {
   education: string[]
@@ -38,19 +79,17 @@ Resume text:
 ${resumeText}
 `
 
-  const completion = await groq.chat.completions.create({
+  const content = await createJsonCompletion({
     messages: [
       { role: 'system', content: 'You extract structured data from resumes. Return only valid JSON.' },
       { role: 'user', content: prompt },
     ],
-    model: MODEL,
     temperature: 0.1,
-    max_tokens: 1000,
-    response_format: { type: 'json_object' },
+    maxTokens: 1000,
   })
 
   try {
-    return JSON.parse(completion.choices[0].message.content || '{}')
+    return JSON.parse(content || '{}')
   } catch {
     return {
       education: [],
@@ -178,19 +217,17 @@ Return ONLY valid JSON:
 }
 `
 
-  const completion = await groq.chat.completions.create({
+  const content = await createJsonCompletion({
     messages: [
       { role: 'system', content: 'You write personalized cold emails. Return only valid JSON.' },
       { role: 'user', content: prompt },
     ],
-    model: MODEL,
     temperature: 0.7,
-    max_tokens: 500,
-    response_format: { type: 'json_object' },
+    maxTokens: 500,
   })
 
   try {
-    return JSON.parse(completion.choices[0].message.content || '{}')
+    return JSON.parse(content || '{}')
   } catch {
     return {
       subject: `${params.matchReasons[0] || 'Connection'} | ${params.userName} interested in ${params.companyName}`,

@@ -7,7 +7,7 @@ A cold-emailing tool for Indian startup job seekers. Find relevant founders, gen
 
 ## 🎯 Features
 
-- **Resume Upload & AI Fact Extraction** - Upload PDF resume, extract education, companies, skills, interests using Groq (Llama-3.1-8B)
+- **Resume Upload & AI Fact Extraction** - Upload PDF resume, extract education, companies, skills, interests using Groq (Qwen3.8-27B)
 - **Founder Matching** - Ranked list of 50 curated Indian startup founders matched by shared college, company, location, skills, interests
 - **Personalized Email Generation** - AI writes cold emails opening with specific commonalities
 - **Email Review & Test Send** - Split-view editor, regenerate option, send test emails to yourself
@@ -96,7 +96,7 @@ GITHUB_SECRET="your-github-client-secret"
 
 # LLM (Groq - FREE)
 GROQ_API_KEY="gsk_..."
-GROQ_MODEL="llama-3.1-8b-instant"
+GROQ_MODEL="qwen/qwen3.8-27b"
 
 # Email (SMTP for local dev, Resend HTTP API for production)
 SMTP_HOST="smtp.gmail.com"

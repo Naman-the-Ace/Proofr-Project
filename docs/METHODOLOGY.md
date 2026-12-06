@@ -24,7 +24,7 @@ So I treated the real problem as **"help a job seeker find the small number of f
 | Database of founders | 50 hand-curated Indian startup founders across 16 sectors, with education, previous companies, skills, interests and hometown |
 | Founder emails | Inferred `firstname@domain` addresses, MX-checked, SMTP-probed and catch-all tested, with a published confidence score per address |
 | "Relevant" founders | Weighted 6-factor match score (college, company, location, skills, interests, sector) with the matched reason spelled out in plain English |
-| "Personalised" email | Groq `llama-3.1-8b-instant` writes the email with the specific commonality forced into the first sentence, plus five fallback templates |
+| "Personalised" email | Groq `qwen/qwen3.8-27b` writes the email with the specific commonality forced into the first sentence, plus five fallback templates |
 | Send | Test send to the candidate's own inbox with an open-tracking pixel, and a Draft → Sent → Opened → Replied → Meeting Booked board |
 | Login | GitHub OAuth via NextAuth v5 with database sessions and a Prisma adapter |
 
@@ -192,7 +192,7 @@ Matches are sorted by score descending and assigned a dense rank (1, 2, 3…). T
 
 ### Personalisation prompt
 
-Email generation calls Groq `llama-3.1-8b-instant` with temperature 0.7 and JSON-mode output. The prompt supplies three blocks — the user's background, the founder's background, and the list of matched commonalities — and five constraints:
+Email generation calls Groq `qwen/qwen3.8-27b` with temperature 0.7 and JSON-mode output. The prompt supplies three blocks — the user's background, the founder's background, and the list of matched commonalities — and five constraints:
 
 1. The first sentence must reference the specific commonality.
 2. Show genuine interest in the company, mentioning something specific.
@@ -217,8 +217,8 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 
 | Layer | Tool | Why this one |
 | --- | --- | --- |
-| LLM | **Groq `llama-3.1-8b-instant`** | Free tier, low latency, JSON mode, and an OpenAI-compatible SDK. Chosen after evaluating Ollama and Together.ai: a local Ollama model would need GPU hosting for inference latency, and Together.ai's free tier was smaller than Groq's. Groq is fast enough to make resume extraction feel instant. |
-| LLM (self-hosted) | **Ollama — considered, not used** | The original plan assumed a local Llama 3.1 8B. It was dropped because the evaluation host had no GPU and CPU inference was too slow for an interactive flow. |
+| LLM | **Groq `qwen/qwen3.8-27b`** | Free tier, low latency, JSON mode, and an OpenAI-compatible SDK. Chosen after evaluating Ollama and Together.ai: a local Ollama model would need GPU hosting for inference latency, and Together.ai's free tier was smaller than Groq's. Groq is fast enough to make resume extraction feel instant. |
+| LLM (self-hosted) | **Ollama — considered, not used** | The original plan assumed a self-hosted Llama 3.1 8B. It was dropped because the evaluation host had no GPU and CPU inference was too slow for an interactive flow. |
 | LLM (fallback) | **Together.ai — considered, not used** | Kept in the plan as a fallback provider; Groq's limits were never hit, so the fallback code was never written. |
 | Resume parsing | **`pdf-parse`** | Extracts text server-side from the uploaded PDF. The PDF is base64-encoded in the browser rather than converted with `Buffer`, because `Buffer` does not exist in the browser bundle. |
 | Email sending | **Nodemailer + Resend HTTP API** | Nodemailer over SMTP for local development and a direct HTTP call to the Resend API for production. The split is deliberate and explained in Section 8. |
@@ -250,7 +250,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 └────────────────────────┘                ▼              ▼
                                   ┌──────────────┐  ┌─────────────┐
                                   │ Neon Postgres│  │ Groq API    │
-                                  │ (pooled)     │  │ Llama 3.1   │
+                                   │ (pooled)     │  │ Qwen3.8-27B│
                                   └──────────────┘  └─────────────┘
                                                          
                                   ┌──────────────┐  ┌─────────────┐
