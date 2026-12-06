@@ -116,8 +116,8 @@ export default function MatchesPage() {
   const allMatches = data?.pages.flatMap(page => page.matches) || []
 
   // Get unique sectors and locations for filters
-  const sectors = [...new Set(allMatches.map(m => m.founder.startup.sector))].sort()
-  const locations = [...new Set(allMatches.map(m => m.founder.startup.locationCity))].sort()
+  const sectors = Array.from(new Set(allMatches.map(m => m.founder.startup.sector))).sort()
+  const locations = Array.from(new Set(allMatches.map(m => m.founder.startup.locationCity))).sort()
 
   // Reset to page 1 when filters change
   const handleFilterChange = useCallback((newFilters: Partial<Filters>) => {
