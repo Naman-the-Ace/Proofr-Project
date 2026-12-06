@@ -212,6 +212,7 @@ export async function generateColdEmailWithTemplate(
   return renderTemplate(template, variables)
 }
 
-export { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
+export type { EmailTemplate } from './templates'
+export { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate } from './templates'
 
 export default groq

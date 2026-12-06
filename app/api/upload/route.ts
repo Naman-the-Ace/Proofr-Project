@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { extractFactsFromResume } from '@/lib/groq'
+import pdfParse from 'pdf-parse'
 
 export async function POST(request: Request) {
   try {
@@ -11,11 +12,16 @@ export async function POST(request: Request) {
 
     const formData = await request.formData()
     const file = formData.get('file') as File
-    const text = formData.get('text') as string
+    const bufferBase64 = formData.get('buffer') as string
 
-    if (!file || !text) {
-      return Response.json({ message: 'Missing file or text' }, { status: 400 })
+    if (!file || !bufferBase64) {
+      return Response.json({ message: 'Missing file or buffer' }, { status: 400 })
     }
+
+    // Decode buffer and parse PDF on server
+    const buffer = Buffer.from(bufferBase64, 'base64')
+    const pdfData = await pdfParse(buffer)
+    const text = pdfData.text
 
     // Extract facts using Groq
     const facts = await extractFactsFromResume(text)

@@ -9,12 +9,12 @@ import { Label } from '@/components/ui/label'
 import { Upload, FileText, CheckCircle, AlertCircle, Loader2, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
-import { validatePDFFile, fileToBuffer, extractTextFromPDF } from '@/lib/pdf'
+import { validatePDFFile, fileToBuffer } from '@/lib/pdf-client'
 import { useOnboardingStore } from '@/lib/onboarding'
 
 export default function UploadPage() {
   const router = useRouter()
-  const { setResumeText, markStepComplete, setStep } = useOnboardingStore()
+  const { markStepComplete, setStep } = useOnboardingStore()
   const [file, setFile] = useState<File | null>(null)
   const [isUploading, setIsUploading] = useState(false)
   const [dragActive, setDragActive] = useState(false)
@@ -59,14 +59,10 @@ export default function UploadPage() {
     setIsUploading(true)
     try {
       const buffer = await fileToBuffer(file)
-      const text = await extractTextFromPDF(buffer)
-
-      // Store resume text in onboarding store
-      setResumeText(text)
 
       const formData = new FormData()
       formData.append('file', file)
-      formData.append('text', text)
+      formData.append('buffer', buffer.toString('base64'))
 
       const response = await fetch('/api/upload', {
         method: 'POST',
@@ -86,7 +82,7 @@ export default function UploadPage() {
       setStep(2)
       router.push('/dashboard/onboarding/extract')
     } catch (error: any) {
-      toast({ title: 'Upload failed', description: error.message, variant: 'destructive' })
+      toast({ title: 'Upload failed', description: error.message || 'Upload failed', variant: 'destructive' })
     } finally {
       setIsUploading(false)
     }
