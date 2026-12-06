@@ -137,7 +137,7 @@ export default function DetailsPage() {
           <div>
             <Label>Preferred Sectors *</Label>
             <Select
-              value={formData.preferredSectors}
+              value={formData.preferredSectors as unknown as string}
               onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value }))}
               multiple
             >
