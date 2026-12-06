@@ -282,6 +282,11 @@ The thing that caught the foreign key bug was a smoke test that runs against the
 
 It found two production-only failures that no local test could have found — the foreign key mismatch and a model that had been retired by the provider — because it ran against the real database, the real auth flow and the real model catalogue. That is the argument for keeping a live smoke test next to the unit tests, and it now lives in `scripts/e2e-smoke.js`.
 
+Two more checks were added after it caught the OAuth URL bug described in Section 8. The smoke test now performs the real CSRF sign-in handshake and asserts that the authorization URL comes back pointing at GitHub with a callback on the deployed origin. Between them the fourteen checks cover every step a reviewer takes: sign in, complete the profile, get matches, open a founder, generate an email, see the draft, and send a test copy.
+
+One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time, so the first ordinary production deployment once the quota resets takes over the domain and nothing else changes.
+
+
 
 ### Security
 
@@ -471,4 +476,5 @@ Where this could go if it were a real company rather than an assignment.
 | `src/lib/email.ts` | SMTP and Resend transports |
 | `src/lib/json.ts` | BigInt-safe JSON boundary |
 | `app/api/health/route.ts` | Database and email-transport reachability |
-| `src/lib/__tests__/` | 28 unit tests |
+| `src/lib/__tests__/` | 39 unit tests across 4 suites |
+| `scripts/e2e-smoke.js` | Authenticated end-to-end smoke test against a live deployment (`npm run smoke`) |
