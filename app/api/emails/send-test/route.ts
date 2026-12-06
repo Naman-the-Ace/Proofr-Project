@@ -1,6 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { sendTestEmail } from '@/lib/email'
+import { sendTestEmail, resolveTestRecipient } from '@/lib/email'
 import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
 
 export const dynamic = 'force-dynamic'
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     )
 
     const result = await sendTestEmail(
-      session.user.email,
+      resolveTestRecipient(session.user.email),
       subject,
       trackedTextBody,
       trackedHtmlBody

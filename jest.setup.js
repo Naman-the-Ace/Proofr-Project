@@ -59,6 +59,7 @@ jest.mock('@/lib/groq', () => ({
 
 // Mock email
 jest.mock('@/lib/email', () => ({
+  ...jest.requireActual('@/lib/email'),
   sendTestEmail: jest.fn(),
   verifyEmailConfig: jest.fn(),
 }))

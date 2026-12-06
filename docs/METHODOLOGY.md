@@ -379,6 +379,8 @@ So the email layer now has two transports, selected by environment:
 
 `/api/health` reports which transport is active and whether it is reachable, so the difference between "wrong credentials" and "wrong network" is visible in one request instead of a stack trace. This is a small piece of engineering that paid for itself immediately: the failure mode that would otherwise have been discovered by a reviewer clicking "send test email" is now visible, explained and fixable in one variable.
 
+Switching to Resend surfaced one more provider-specific constraint. The free tier sends from `onboarding@resend.dev`, and that sandbox domain may only send to the address on the Resend account — sending to anyone else fails with a 403, whatever the key's permissions. The MVP's test send targets the signed-in candidate, whose email comes from GitHub OAuth and is not guaranteed to match the Resend account. `TEST_RECIPIENT_EMAIL` resolves this: it is consulted **only** when the `from` address is a Resend sandbox domain, and ignored the moment a verified domain is configured or the SMTP transport is in use. The rule is narrow on purpose — a configuration variable that quietly redirected real sends would be a much worse bug than the one it fixes.
+
 ### The decommissioned model problem, and what it taught me
 
 The email generator was originally written against Groq's `llama-3.1-8b-instant`. Partway through the build that model was retired, and every generation request started returning `404 model_not_found`. The endpoint degraded to a 500 rather than to a worse email, which at least made the failure loud.

@@ -116,12 +116,17 @@ EMAIL_FROM="your-email@gmail.com"
 # Optional: transactional email API used when present (recommended on Vercel)
 RESEND_API_KEY="re_..."
 RESEND_FROM="Proofr <onboarding@resend.dev>"
+# Resend's sandbox domain can only send to the account owner's address.
+# Set this so the test-send button works in production.
+TEST_RECIPIENT_EMAIL="your-inbox@example.com"
 
 # App
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 ```
 
 > Gmail rejects app-password SMTP authentication from Vercel's datacenter IPs with `535-5.7.8`, even when the same credentials work locally. Set `RESEND_API_KEY` in production so sending goes over HTTPS instead. `GET /api/health` reports which transport is active and whether it is reachable.
+>
+> `TEST_RECIPIENT_EMAIL` is only consulted when the `from` address is a Resend sandbox domain (`@resend.dev`). Resend restricts sandbox sends to the account owner's own address, so the override routes test sends there. With a verified sending domain the signed-in user's own address is used, and the variable is ignored.
 
 ## 📁 Project Structure
 

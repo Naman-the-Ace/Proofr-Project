@@ -11,6 +11,7 @@ export interface SendResult {
 const smtpUser = process.env.SMTP_USER?.trim()
 const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '')
 const resendApiKey = process.env.RESEND_API_KEY?.trim()
+const resendFrom = process.env.RESEND_FROM?.trim() || 'Proofr <onboarding@resend.dev>'
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
@@ -21,6 +22,14 @@ const transporter = nodemailer.createTransport({
 
 export function getEmailTransport(): EmailTransport {
   return resendApiKey ? 'resend' : 'smtp'
+}
+
+export function resolveTestRecipient(sessionEmail: string): string {
+  const override = process.env.TEST_RECIPIENT_EMAIL?.trim()
+  if (!override) return sessionEmail
+
+  const usingResendSandbox = getEmailTransport() === 'resend' && resendFrom.includes('@resend.dev')
+  return usingResendSandbox ? override : sessionEmail
 }
 
 function toHtmlBody(textBody: string): string {
@@ -36,7 +45,7 @@ async function sendViaResend(
   textBody: string,
   htmlBody: string
 ): Promise<SendResult> {
-  const from = process.env.RESEND_FROM || 'Proofr <onboarding@resend.dev>'
+  const from = resendFrom
 
   try {
     const response = await fetch('https://api.resend.com/emails', {
