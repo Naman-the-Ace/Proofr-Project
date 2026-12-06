@@ -74,8 +74,6 @@ model UserProfile {
   highSchool        String?
   activities        String[]
   preferredSectors  String[]
-  matches           Match[]
-  emails            OutreachEmail[]
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -87,7 +85,7 @@ model UserProfile {
 model Match {
   id              String      @id @default(cuid())
   userId          String
-  user            UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   founderId       String
   founder         Founder     @relation(fields: [founderId], references: [id], onDelete: Cascade)
   score           Float
@@ -104,7 +102,7 @@ model Match {
 model OutreachEmail {
   id              String      @id @default(cuid())
   userId          String
-  user            UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   founderId       String
   founder         Founder     @relation(fields: [founderId], references: [id], onDelete: Cascade)
   subject         String
@@ -165,6 +163,8 @@ model User {
   accounts      Account[]
   sessions      Session[]
   profile       UserProfile?
+  matches       Match[]
+  emails        OutreachEmail[]
 }
 
 model VerificationToken {
