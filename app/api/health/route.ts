@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { verifyEmailConfig } from '@/lib/email'
+import { verifyEmailConfig, getEmailTransport } from '@/lib/email'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,13 +14,19 @@ export async function GET() {
     database = 'down'
   }
 
-  const smtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS)
-  let smtp: 'ok' | 'auth_failed' | 'not_configured' = smtpConfigured
+  const transport = getEmailTransport()
+  const smtpConfigured =
+    transport === 'resend'
+      ? Boolean(process.env.RESEND_API_KEY)
+      : Boolean(process.env.SMTP_USER && process.env.SMTP_PASS)
+
+  let email: 'ok' | 'auth_failed' | 'not_configured' = smtpConfigured
     ? 'auth_failed'
     : 'not_configured'
 
   if (smtpConfigured) {
-    smtp = (await verifyEmailConfig()) ? 'ok' : 'auth_failed'
+    const result = await verifyEmailConfig()
+    email = result.ok ? 'ok' : 'auth_failed'
   }
 
   const healthy = database === 'up'
@@ -29,7 +35,8 @@ export async function GET() {
     {
       status: healthy ? 'ok' : 'degraded',
       database,
-      smtp,
+      email,
+      transport,
       latencyMs: Date.now() - startedAt,
     },
     { status: healthy ? 200 : 503 }

@@ -2,14 +2,18 @@
 
 A cold-emailing tool for Indian startup job seekers. Find relevant founders, generate personalized emails based on commonalities, and track your outreach.
 
+**Live:** https://proofr-project-9xxc.vercel.app
+**Methodology:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Database note:** [`docs/DATABASE_NOTE.md`](docs/DATABASE_NOTE.md) · **Email verification evidence:** [`docs/email-verification-report.md`](docs/email-verification-report.md)
+
 ## 🎯 Features
 
 - **Resume Upload & AI Fact Extraction** - Upload PDF resume, extract education, companies, skills, interests using Groq (Llama-3.1-8B)
-- **Founder Matching** - Ranked list of 50+ Indian startup founders matched by shared college, company, location, skills, interests
+- **Founder Matching** - Ranked list of 50 curated Indian startup founders matched by shared college, company, location, skills, interests
 - **Personalized Email Generation** - AI writes cold emails opening with specific commonalities
 - **Email Review & Test Send** - Split-view editor, regenerate option, send test emails to yourself
 - **Outreach Tracking** - Kanban board: Draft → Sent → Opened → Replied → Meeting Booked
-- **Production Ready** - Next.js 14, Prisma, PostgreSQL (Neon), NextAuth, Vercel deployment
+- **Verified Founder Emails** - Every address is MX-checked, SMTP-probed and catch-all tested, with a published confidence score
+- **Production Ready** - Next.js 14, Prisma, PostgreSQL (Neon), NextAuth, Vercel deployment, `/api/health` endpoint
 
 ## 🏗️ Architecture
 
@@ -59,9 +63,24 @@ npx prisma generate
 npx prisma db push
 npx prisma db seed
 
+# Optionally verify founder email addresses (MX + SMTP + catch-all)
+npm run verify:emails
+
 # Run development server
 npm run dev
 ```
+
+### Verifying founder emails
+
+`npm run verify:emails` resolves MX records for every startup domain, probes each inferred address with a real SMTP `RCPT TO` handshake, checks whether the domain is catch-all, and writes a scored confidence plus a per-founder report to `docs/email-verification-report.md`.
+
+```bash
+npm run verify:emails                          # domain checks only
+RUN_SMTP_VERIFICATION=1 npm run verify:emails  # also probe addresses
+RUN_CATCHALL_TEST=1 npm run verify:emails       # also detect catch-all domains
+```
+
+It needs `DATABASE_URL` and, for the SMTP stage, `SMTP_USER` / `SMTP_PASS`.
 
 ### Environment Variables
 
@@ -79,41 +98,55 @@ GITHUB_SECRET="your-github-client-secret"
 GROQ_API_KEY="gsk_..."
 GROQ_MODEL="llama-3.1-8b-instant"
 
-# Email (Gmail SMTP)
+# Email (SMTP for local dev, Resend HTTP API for production)
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="587"
 SMTP_USER="your-email@gmail.com"
 SMTP_PASS="your-gmail-app-password"
 EMAIL_FROM="your-email@gmail.com"
 
+# Optional: transactional email API used when present (recommended on Vercel)
+RESEND_API_KEY="re_..."
+RESEND_FROM="Proofr <onboarding@resend.dev>"
+
 # App
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
 ```
+
+> Gmail rejects app-password SMTP authentication from Vercel's datacenter IPs with `535-5.7.8`, even when the same credentials work locally. Set `RESEND_API_KEY` in production so sending goes over HTTPS instead. `GET /api/health` reports which transport is active and whether it is reachable.
 
 ## 📁 Project Structure
 
 ```
 Proofr-Project/
 ├── .github/workflows/       # CI/CD pipelines
+├── app/                     # Next.js App Router
+│   ├── (auth)/              # Login pages
+│   ├── (dashboard)/         # Protected dashboard pages (route group: no URL prefix)
+│   │   ├── onboarding/      # Resume upload → facts → details
+│   │   ├── matches/         # Ranked founder list
+│   │   ├── profile/         # Founder detail + email gen
+│   │   ├── emails/          # Review & edit emails
+│   │   └── outreach/        # Kanban tracker
+│   ├── api/                 # API routes
+│   │   └── health/          # Database + email transport reachability
+│   ├── privacy/
+│   ├── terms/
+│   ├── globals.css
+│   ├── layout.tsx
+│   └── page.tsx             # Landing page
+├── docs/
+│   ├── METHODOLOGY.md               # 9-section methodology document
+│   ├── DATABASE_NOTE.md             # Database note for the submission form
+│   └── email-verification-report.md # Generated verification evidence
 ├── prisma/
-│   ├── schema.prisma        # Database schema
-│   └── seed.ts              # 50 startup seed data
+│   ├── schema.prisma        # Database schema (9 models)
+│   └── seed.ts              # Idempotent seed from scripts/startups.csv
 ├── scripts/
-│   └── startups.csv         # Startup data source
+│   ├── startups.csv         # Startup data source (50 startups)
+│   └── verify-emails.ts     # MX + SMTP + catch-all verification
 ├── public/
 ├── src/
-│   ├── app/
-│   │   ├── (auth)/          # Login pages
-│   │   ├── (dashboard)/     # Protected dashboard pages
-│   │   │   ├── onboarding/  # Resume upload → facts → details
-│   │   │   ├── matches/     # Ranked founder list
-│   │   │   ├── profile/     # Founder detail + email gen
-│   │   │   ├── emails/      # Review & edit emails
-│   │   │   └── outreach/    # Kanban tracker
-│   │   ├── api/             # API routes
-│   │   ├── globals.css
-│   │   ├── layout.tsx
-│   │   └── page.tsx         # Landing page
 │   ├── components/
 │   │   ├── ui/              # shadcn/ui components
 │   │   ├── layout/          # Header, navigation
@@ -122,14 +155,17 @@ Proofr-Project/
 │   │   ├── auth.ts          # NextAuth config
 │   │   ├── prisma.ts        # Prisma client
 │   │   ├── groq.ts          # Groq LLM client
-│   │   ├── email.ts         # Nodemailer
+│   │   ├── email.ts         # SMTP + Resend transports
 │   │   ├── matching.ts      # Matching algorithm
-│   │   ├── pdf.ts           # PDF parsing
+│   │   ├── templates.ts     # Email templates
+│   │   ├── tracking.ts      # Open tracking
+│   │   ├── export.ts        # CSV/JSON export
+│   │   ├── json.ts          # BigInt-safe JSON boundary
+│   │   ├── pdf-client.ts    # Client-side PDF encoding
 │   │   └── utils.ts         # Helpers
 │   ├── hooks/
 │   └── types/
 ├── .env.example
-├── .env.local
 ├── next.config.mjs
 ├── package.json
 ├── tailwind.config.ts
@@ -155,10 +191,17 @@ Score = Σ(weight × match)
 Weights:
 - Same College/University: 30%
 - Same Previous Company: 25%
-- Same Hometown/State: 15%
-- Shared Skills/Tech Stack: 15%
-- Shared Interests/Activities: 10%
+- Same Hometown (city): 15%
+- Same State (when city differs): 8%
+- Shared Skills/Tech Stack: 15% (Jaccard)
+- Shared Interests/Activities: 10% (Jaccard)
 - Same Sector Interest: 5%
+
+College aliases and company suffixes are normalised first, so
+"Indian Institute of Technology Bombay" matches "IIT Bombay" and
+"Razorpay Private Limited" matches "Razorpay". Founders with a zero
+score are not shown, and every match carries the plain-English reasons
+that produced its score.
 ```
 
 ### Email Generation Prompt
@@ -173,11 +216,17 @@ Weights:
 
 | Service | Free Tier | Paid (Scale) |
 |---------|-----------|--------------|
-| Vercel | Unlimited | $20/mo |
+| Vercel | 100 deploys/day, 1M invocations/mo | $20/mo |
 | Neon DB | 512 MB | $19/mo |
 | Groq LLM | 30 req/min | Pay per token |
-| Gmail SMTP | 500/day | Free |
-| **Total** | **$0/mo** | **~$50/mo** |
+| Resend | 3,000 emails/mo | $20/mo |
+| GitHub Actions | 2,000 min/mo | $0 |
+| **Total** | **$0/mo** | **~$200/mo at 10k users** |
+
+Verifying founder emails costs effectively **$0** at any size - pattern
+generation and MX resolution are free, and the SMTP prober uses a free
+authenticated session. The constraint is time (about 3 seconds per
+address) and the risk of the sending account being throttled, not money.
 
 ## 🚀 Deployment
 
@@ -196,10 +245,29 @@ vercel
 
 ### Database Migrations
 
+The schema is still moving, so the project uses `db push` rather than a
+migration ladder:
+
 ```bash
-# Production
-npx prisma migrate deploy
+# Apply the schema and load the data
+npx prisma db push
+npx prisma db seed
 ```
+
+Run `npm run verify:emails` after seeding to populate the email
+confidence scores and generate the verification report.
+
+### Verifying the deployment
+
+```bash
+curl https://proofr-project-9xxc.vercel.app/api/health
+```
+
+```json
+{ "status": "ok", "database": "up", "email": "ok", "transport": "resend", "latencyMs": 42 }
+```
+
+The endpoint reports reachability only - never configuration values.
 
 ## 📝 Assignment Submission
 
@@ -209,19 +277,21 @@ This project was built for the **Proofr Full-Stack Tech Internship Assignment** 
 
 - [x] Hosted tool (Vercel URL)
 - [x] GitHub repo with README
-- [x] Methodology Doc (Google Doc)
-- [x] Database: 50 startups, 10 sectors, 8 cities
-- [x] Email finding: Pattern + Groq verification
-- [x] No API keys in repo
+- [x] Methodology Doc (9 required sections, in `docs/METHODOLOGY.md`)
+- [x] Database Note (in `docs/DATABASE_NOTE.md`)
+- [x] Database: 50 startups, 50 founders, 16 sectors, 9 cities, 8 states
+- [x] Email finding: pattern + MX + SMTP RCPT TO + catch-all detection, with confidence scores
+- [x] No API keys in repo (verified by secret scan)
 
 ## 🏆 Key Differentiators
 
 1. **India-First** - Only tool focused on Indian startup ecosystem
 2. **Frugal Engineering** - $0 running cost on free tiers
-3. **Quality Over Quantity** - 50 hand-curated startups vs scraped thousands
-4. **Transparent Matching** - Shows exact commonalities
-5. **Founder-Centric** - Built for job seekers targeting founders
-6. **Production-Ready** - Auth, DB, deploy pipeline from Day 1
+3. **Quality Over Quantity** - 50 hand-curated, MX-checked startups vs scraped thousands
+4. **Honest Verification** - catch-all domains detected and reflected in the confidence score
+5. **Transparent Matching** - Shows exact commonalities, not just a number
+6. **Founder-Centric** - Built for job seekers targeting founders
+7. **Production-Ready** - Auth, DB, deploy pipeline and health checks from Day 1
 
 ## 📄 License
 
@@ -229,5 +299,4 @@ MIT License - Built for Proofr assignment
 
 ## 🤝 Contributing
 
-This is an assignment project. For questions, reach out via GitHub Issues.# Force rebuild 12/06/2026 00:30:36
-# Force rebuild 12/06/2026 00:46:13
+This is an assignment project. For questions, reach out via GitHub Issues.

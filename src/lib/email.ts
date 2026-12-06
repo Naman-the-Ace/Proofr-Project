@@ -1,7 +1,16 @@
 import nodemailer from 'nodemailer'
 
+export type EmailTransport = 'resend' | 'smtp'
+
+export interface SendResult {
+  success: boolean
+  messageId?: string
+  error?: string
+}
+
 const smtpUser = process.env.SMTP_USER?.trim()
 const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '')
+const resendApiKey = process.env.RESEND_API_KEY?.trim()
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
@@ -10,45 +19,134 @@ const transporter = nodemailer.createTransport({
   auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
 })
 
+export function getEmailTransport(): EmailTransport {
+  return resendApiKey ? 'resend' : 'smtp'
+}
+
+function toHtmlBody(textBody: string): string {
+  return textBody
+    .split('\n')
+    .map(line => `<p>${line}</p>`)
+    .join('')
+}
+
+async function sendViaResend(
+  to: string,
+  subject: string,
+  textBody: string,
+  htmlBody: string
+): Promise<SendResult> {
+  const from = process.env.RESEND_FROM || 'Proofr <onboarding@resend.dev>'
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        text: textBody,
+        html: htmlBody,
+      }),
+    })
+
+    const payload = (await response.json()) as { id?: string; message?: string }
+
+    if (!response.ok) {
+      const message = payload.message || `Resend responded with ${response.status}`
+      console.error('Resend send error:', message)
+      return { success: false, error: message }
+    }
+
+    return { success: true, messageId: payload.id }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown email error'
+    console.error('Resend send error:', message)
+    return { success: false, error: message }
+  }
+}
+
+async function sendViaSmtp(
+  to: string,
+  subject: string,
+  textBody: string,
+  htmlBody: string,
+  resumeBuffer?: Buffer
+): Promise<SendResult> {
+  try {
+    const info = await transporter.sendMail({
+      from: process.env.EMAIL_FROM || smtpUser,
+      to,
+      subject,
+      text: textBody,
+      html: htmlBody,
+      attachments: resumeBuffer
+        ? [
+            {
+              filename: 'resume.pdf',
+              content: resumeBuffer,
+              contentType: 'application/pdf',
+            },
+          ]
+        : [],
+    })
+
+    return { success: true, messageId: info.messageId }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown email error'
+    console.error('Email send error:', message)
+    return { success: false, error: message }
+  }
+}
+
 export async function sendTestEmail(
   to: string,
   subject: string,
   textBody: string,
   htmlBody?: string,
   resumeBuffer?: Buffer
-): Promise<{ success: boolean; messageId?: string; error?: string }> {
-  try {
-    const generatedHtmlBody = htmlBody || textBody
-      .split('\n')
-      .map(line => `<p>${line}</p>`)
-      .join('')
+): Promise<SendResult> {
+  const generatedHtmlBody = htmlBody || toHtmlBody(textBody)
 
-    const info = await transporter.sendMail({
-      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
-      to,
-      subject,
-      text: textBody,
-      html: generatedHtmlBody,
-      attachments: resumeBuffer ? [{
-        filename: 'resume.pdf',
-        content: resumeBuffer,
-        contentType: 'application/pdf',
-      }] : [],
-    })
-
-    return { success: true, messageId: info.messageId }
-  } catch (error) {
-    console.error('Email send error:', error)
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown email error' }
+  if (getEmailTransport() === 'resend') {
+    return sendViaResend(to, subject, textBody, generatedHtmlBody)
   }
+
+  return sendViaSmtp(to, subject, textBody, generatedHtmlBody, resumeBuffer)
 }
 
-export async function verifyEmailConfig(): Promise<boolean> {
+export async function verifyEmailConfig(): Promise<{ ok: boolean; error: string | null }> {
+  if (getEmailTransport() === 'resend') {
+    try {
+      const response = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${resendApiKey}` },
+      })
+
+      if (!response.ok) {
+        const message = `Resend responded with ${response.status}`
+        console.error('Resend verification failed:', message)
+        return { ok: false, error: message }
+      }
+
+      return { ok: true, error: null }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error('Resend verification failed:', message)
+      return { ok: false, error: message }
+    }
+  }
+
   try {
     await transporter.verify()
-    return true
-  } catch {
-    return false
+    return { ok: true, error: null }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error('SMTP verification failed:', message)
+    return { ok: false, error: message }
   }
 }
 

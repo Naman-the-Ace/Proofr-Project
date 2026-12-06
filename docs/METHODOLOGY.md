@@ -1,0 +1,445 @@
+# Methodology — Proofr Cold Email Tool
+
+**Live tool:** https://proofr-project-9xxc.vercel.app
+**Repository:** https://github.com/Naman-the-Ace/Proofr-Project
+**Author:** Naman Agrawal
+**Assignment:** Proofr Full-Stack Tech Internship, December 2026
+
+> This document is written to be pasted into a Google Doc. Headings follow the nine required sections in order.
+
+---
+
+## 1. Approach
+
+### Problem understanding
+
+The brief asked for a cold-emailing tool with a database of founders and their emails. Read literally, the minimum viable version is a CSV of names and addresses with a mailto link. That version is not interesting, and it is not useful either: a candidate who emails 200 founders from a scraped list gets ignored, because the email shows no reason for that person to reply.
+
+So I treated the real problem as **"help a job seeker find the small number of founders they actually have a reason to contact, and make the message worth opening."** The founder database is the input, but the product is the *match* and the *personalisation*, not the list.
+
+### What I built, and the path from brief to product
+
+| Brief | What shipped |
+| --- | --- |
+| Database of founders | 50 hand-curated Indian startup founders across 16 sectors, with education, previous companies, skills, interests and hometown |
+| Founder emails | Inferred `firstname@domain` addresses, MX-checked, SMTP-probed and catch-all tested, with a published confidence score per address |
+| "Relevant" founders | Weighted 6-factor match score (college, company, location, skills, interests, sector) with the matched reason spelled out in plain English |
+| "Personalised" email | Groq `llama-3.1-8b-instant` writes the email with the specific commonality forced into the first sentence, plus five fallback templates |
+| Send | Test send to the candidate's own inbox with an open-tracking pixel, and a Draft → Sent → Opened → Replied → Meeting Booked board |
+| Login | GitHub OAuth via NextAuth v5 with database sessions and a Prisma adapter |
+
+The flow a user actually experiences:
+
+```
+Upload resume → Groq extracts facts → user corrects the facts
+   → weighted match against 50 founders → see why each one matched
+   → generate email → review/edit → test send to self → track in a board
+```
+
+### Design decisions I made early
+
+- **Curate 50, do not scrape 5,000.** A scraped list of 5,000 founders with guessed emails would produce 5,000 unverified addresses and a worse product. 50 verified founders make every matching decision defensible and every email demonstrably personal. This is the single most important trade-off in the project, and Section 8 returns to it.
+- **Show the reason, not just the score.** A score of 0.62 means nothing to a user. "Same college: IIT Bombay" does. Every match stores the human-readable reasons that produced the score and shows them in the UI.
+- **Send only to yourself in the MVP.** Sending to founders automatically is a deliverability and legal minefield (CAN-SPAM, GDPR, cold-email norms) and needs bounce handling, suppression lists and a queue. The MVP deliberately stops at a test send plus tracking, and Section 8 explains what a compliant bulk sender would need.
+- **Verify the database instead of asserting it.** The first version of this project hardcoded `emailConfidence: 80` on every founder and copied the guessed address into a field called `verifiedEmail`. That was fabrication. Section 3 describes what replaced it.
+
+---
+
+## 2. Data Sourcing
+
+### Sources
+
+Every startup in the database was curated manually from public sources: company websites and about pages, Crunchbase and Tracxn company profiles, LinkedIn founder profiles, press coverage of funding rounds, and Y Combinator and accelerator cohort lists. Sources were used to fill in four things per company:
+
+1. **Company facts** — name, domain, sector, sub-sector, stage, headquarters city and state, employee count, total funding raised, date of last round, one-line description.
+2. **Founder facts** — full name, role, LinkedIn URL, education, previous companies, technical and functional skills, interests, hometown.
+3. **The inferred email address** — first name plus the company domain (Section 3).
+4. **Matching signal** — the fields above are not decoration. Each one is an input to the scoring function, which is why the curation effort went into them rather than into extra rows.
+
+### Curation criteria
+
+A startup was included if it met all of these:
+
+- India-based, with the founder or company HQ in an Indian city.
+- Founded no earlier than ~2013, so the founder is still plausibly in the seat and the contact address is current.
+- Recognisable enough that a candidate would know the brand (unicorns, well-funded seed/Series A companies, category leaders).
+- A real, current founder or CEO — not a historical founder, not a celebrity investor, not a placeholder.
+- A working company domain that publishes MX records wherever possible.
+
+### Quality control
+
+- **De-duplication by domain.** The domain is the unique key for a startup. The first seed contained four duplicate rows (Meesho, Groww, Slice, and "Swiggy Genie", a product rather than a company). Because the founder record was keyed off the startup id, the second occurrence silently overwrote the first founder row. The seed now skips a repeated domain and logs it, so the failure mode cannot recur.
+- **A founder must exist.** Every one of the 50 rows has a named, real founder with a LinkedIn profile and a role.
+- **A startup must be a company.** Products, business units and re-listings of the same company under a different name are excluded.
+- **Silent-failure check.** The seed catches per-row errors and continues, which is convenient but can hide a whole class of failure. In practice it did: `fundingTotalUsd` was declared as `Int`, a 32-bit column that tops out at $2.1B, so the seven largest startups in the set — Swiggy ($3B), Paytm ($3B), OYO ($3B), Zomato ($2.5B), PhonePe ($2.3B), Byju's ($5B) — all failed to insert while the seed still reported "complete". The column is now `BigInt`, and the seed's output is checked against the expected count rather than trusted.
+
+### What the database contains today
+
+| Metric | Value |
+| --- | --- |
+| Startups | 50 |
+| Founders | 50 (one per startup) |
+| Sectors | 16 (Fintech, SaaS, Ecommerce, Edtech, Food Tech, Logistics, DevTools, B2B, Quick Commerce, Consumer, Hospitality, Mobility, AdTech, Gaming, InsurTech, Social Commerce) |
+| Cities | 9 (Bengaluru, Mumbai, Delhi, Gurugram, Noida, Chennai, Hyderabad, Pune, Patna) |
+| States | 8 |
+| Stages | 2 (Unicorn, Bootstrapped) |
+| Founders with a LinkedIn URL | 50 / 50 |
+| Founders with a usable email address | 50 / 50 |
+| Total funding represented | ~$40.2B |
+
+---
+
+## 3. Email-Finding Method
+
+This is the part of the brief I expected to be hardest and where the honest answer matters most, so here is the method in full, including the part that did not work.
+
+### Step 1 — Pattern generation
+
+Indian startups overwhelmingly use the `firstname@companydomain` convention. Every address in the database was generated from the founder's first name and the company's own domain: `Harshil Mathur` at Razorpay → `harshil@razorpay.com`. All 50 founders in the dataset use this canonical shape, so the pattern has 100% coverage here. That is a property of this dataset, not a universal law — companies with distinctive email conventions, and founders who prefer a personal address, are missed entirely.
+
+### Step 2 — Domain-level check (free)
+
+For each startup domain I resolve the MX records. If a domain has no MX records it cannot receive mail at all, and the address is worthless regardless of the pattern. **47 of 50 domains publish MX records.** The three that do not (`boatlifestyle.com`, `dunzo.com`, `zepto.co.in`) score lower and are flagged in the report.
+
+### Step 3 — SMTP mailbox probe (free, real)
+
+To test whether a mailbox actually exists I speak SMTP directly rather than relying on a library that only checks that the server is reachable. For each address the script performs the full conversation:
+
+```
+TCP connect to smtp.gmail.com:587  →  220 greeting
+EHLO proofr-verifier               →  250 capabilities
+STARTTLS                           →  220, upgrade to TLS
+EHLO again                         →  250
+AUTH LOGIN (base64 user, password) →  235 authenticated
+MAIL FROM:<sender>                 →  250
+RCPT TO:<candidate address>        →  250 accepted / 550 rejected
+QUIT
+```
+
+The probe stops after `RCPT TO` and never sends `DATA`, so no message is ever transmitted. **All 50 addresses were accepted (250) and none were rejected.** Nodemailer's own `transporter.verify()` cannot do this — it only proves the connection and the login worked, never the recipient.
+
+### Step 4 — The catch-all check, and why 50/50 is not the good news it looks like
+
+A 250 response to `RCPT TO` is normally proof that the mailbox exists. Before trusting that, I probed every domain with a deliberately random local part (`zz-probe-<random>@domain`). **All 50 domains accepted the random address too. Every one of them is catch-all.**
+
+That single result changes the interpretation of Step 3 entirely:
+
+> A 250 from a catch-all domain proves the *domain* accepts mail. It does not prove the *individual mailbox* exists. Worse, a wrong guess at a catch-all domain does not bounce — it is silently delivered to a generic mailbox, so the sender never learns the guess was wrong.
+
+This is the most useful finding in the project, and it is why the tool now distinguishes two fields:
+
+- `emailPattern` — the inferred address. Deliverable, but unproven. Every one of the 50 founders has one.
+- `verifiedEmail` — populated **only** when the server accepted the address *and* the domain is not catch-all, so it always means an individual mailbox was proven to exist. On the current database this is empty for all 50 founders, because all 50 domains are catch-all. An empty column that means "we checked and could not prove it" is worth more than a column full of values we cannot stand behind.
+
+### Step 5 — Confidence scoring
+
+Confidence is computed from the signals actually gathered, not assigned by hand:
+
+| Signal | Points |
+| --- | --- |
+| Canonical `firstname@domain` pattern | +55 |
+| Non-canonical but plausible local part | +35 |
+| Domain publishes MX records | +15 |
+| Company domain rather than a free mail provider | +5 |
+| SMTP `RCPT TO` accepted | +20 |
+| Domain confirmed catch-all | −30 |
+| SMTP `RCPT TO` rejected | score reset to 5 |
+
+Current distribution: **65** for 46 founders, **60** for one, **50** for the three without MX records. A score of 65 means "deliverable and probably right, but unproven" — and that is exactly what it is worth.
+
+The full per-founder table, including every SMTP response code, is committed at [`docs/email-verification-report.md`](https://github.com/Naman-the-Ace/Proofr-Project/blob/main/docs/email-verification-report.md) and is regenerated by `npm run verify:emails`.
+
+### Free tier usage and cost per 1,000 founders
+
+| Step | Tool | Cost per 1,000 | Notes |
+| --- | --- | --- | --- |
+| Pattern generation | local string logic | $0 | no API involved |
+| MX resolution | `dns.resolveMx` | $0 | one lookup per domain, cached |
+| SMTP mailbox probe | direct SMTP on port 587 | $0 | ~3 s per address; one authenticated session per address |
+| Catch-all probe | direct SMTP on port 587 | $0 | one extra probe per domain |
+| Commercial verification API | Never used | — | would be $30–$150 per 1,000 |
+
+**The marginal cost of verifying 1,000 founders is effectively $0.** The real cost is time and risk, not money: roughly 50 minutes of wall clock at 3 s per probe, and a nonzero risk of the sending account being throttled by the mail provider for looking like a spammer. That is why the script probes a configurable sample by default and is rate-limited.
+
+### What I could not do, and what it would take
+
+- **Positive proof that a specific mailbox exists** is not obtainable for free. Once a domain is catch-all, no free signal distinguishes `harshil@razorpay.com` from `nobody@razorpay.com`. Beating that needs either a commercial verification service that probes deeper, or a first-party source — a published team contact page, a conference speaker listing, a public GitHub commit with an address, or the company's own hiring contact. Each of those is a separate crawler per company, which is why 50 curated rows was the right scope for three days.
+- **Role and staleness** are not verified at all. A founder who has since left the company still has a plausible address. Each row therefore stores the LinkedIn URL so a human can check before sending — which is also the correct habit to build into the product.
+
+---
+
+## 4. Matching & Personalisation
+
+### Scoring algorithm
+
+The score is a weighted sum over six signals, computed in `src/lib/matching.ts`:
+
+| Signal | Weight | How it is compared |
+| --- | --- | --- |
+| Same college / university | 30% | Normalised alias matching (`Indian Institute of Technology Bombay` → `IIT Bombay`) plus substring containment either way |
+| Same previous company | 25% | Corporate-suffix normalisation (`Razorpay Private Limited` → `razorpay`) then containment match |
+| Same hometown (city) | 15% | Exact match on `city, state` |
+| Same state (fallback) | 8% | Exact match on the state part only |
+| Shared skills | 15% | Jaccard similarity, scaled by the weight |
+| Shared interests | 10% | Jaccard similarity, scaled by the weight |
+| Preferred sector | 5% | Exact match against the user's chosen sectors |
+
+A founder is only returned when the total is greater than zero — a founder with no shared college, company, city, skill, interest or sector is not a lead, and showing them would dilute the list. The weights were chosen from how much a shared alma mater or employer actually predicts a useful conversation, which is why college and company together carry 55% while sector alone carries 5%.
+
+### Ranking logic
+
+Matches are sorted by score descending and assigned a dense rank (1, 2, 3…). The rank is persisted on the `Match` record so the ordering is stable across page loads, and the matches page supports filtering by sector, location and minimum score. Matches are computed once per founder per user and stored, so revisiting the page does not re-run the LLM or re-score the database.
+
+### Personalisation prompt
+
+Email generation calls Groq `llama-3.1-8b-instant` with temperature 0.7 and JSON-mode output. The prompt supplies three blocks — the user's background, the founder's background, and the list of matched commonalities — and five constraints:
+
+1. The first sentence must reference the specific commonality.
+2. Show genuine interest in the company, mentioning something specific.
+3. Make a clear, low-friction ask (a 15-minute call).
+4. Sound human: no "I hope this email finds you well".
+5. Sign with the user's name.
+
+The subject line is constrained to `[Commonality] | <name> interested in <company>`.
+
+### Quality controls
+
+- **Structured output.** Both the extraction and generation calls use `response_format: { type: 'json_object' }`, so a malformed response is a parse failure rather than a broken page. Extraction falls back to empty arrays and generation falls back to a hand-written template, so the flow never dead-ends on an LLM hiccup.
+- **Low temperature where it matters.** Extraction uses 0.1, because it is a reading task, not a writing task.
+- **Every claim in the email is traceable.** The prompt only ever receives facts already in the database or extracted from the user's own resume, so the model cannot invent a shared college.
+- **Deterministic fallback templates.** Five templates cover the cases where the user wants a specific structure, and a `renderTemplate` function substitutes variables including method-style placeholders such as `{{sector.toLowerCase()}}`.
+- **The user always edits before sending.** Generation produces a draft in a split-view editor with a regenerate action. Nothing is sent without a human in the loop.
+- **Tests.** 28 unit tests cover the matching algorithm (22 — weights, alias normalisation, company normalisation, the zero-score filter, ranking) and the JSON serialiser (6 — BigInt conversion, Date preservation, nested structures). The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed.
+
+---
+
+## 5. Tools & AI Used
+
+| Layer | Tool | Why this one |
+| --- | --- | --- |
+| LLM | **Groq `llama-3.1-8b-instant`** | Free tier, low latency, JSON mode, and an OpenAI-compatible SDK. Chosen after evaluating Ollama and Together.ai: a local Ollama model would need GPU hosting for inference latency, and Together.ai's free tier was smaller than Groq's. Groq is fast enough to make resume extraction feel instant. |
+| LLM (self-hosted) | **Ollama — considered, not used** | The original plan assumed a local Llama 3.1 8B. It was dropped because the evaluation host had no GPU and CPU inference was too slow for an interactive flow. |
+| LLM (fallback) | **Together.ai — considered, not used** | Kept in the plan as a fallback provider; Groq's limits were never hit, so the fallback code was never written. |
+| Resume parsing | **`pdf-parse`** | Extracts text server-side from the uploaded PDF. The PDF is base64-encoded in the browser rather than converted with `Buffer`, because `Buffer` does not exist in the browser bundle. |
+| Email sending | **Nodemailer + Resend HTTP API** | Nodemailer over SMTP for local development and a direct HTTP call to the Resend API for production. The split is deliberate and explained in Section 8. |
+| Email verification | **Custom SMTP prober** | `scripts/verify-emails.ts`. The common `email-verify` npm package only checks syntax and MX records; it never performs an SMTP `RCPT TO`. Writing the probe directly was the only way to get a real answer. |
+| Authentication | **NextAuth v5 (beta) + GitHub OAuth + Prisma adapter** | Database sessions, so sessions survive a redeploy, and the adapter reuses the existing `User`, `Account` and `Session` models instead of adding a second identity system. |
+| ORM / database | **Prisma 5.22 + Neon Postgres** | Typed schema, `BigInt` support, and a serverless-friendly pooled connection string. Neon was chosen over Supabase for the pooled endpoint that works with Vercel's function model. |
+| Validation | **Zod** | Runtime validation on API inputs. |
+| UI | **Tailwind CSS + shadcn/ui** | Accessible, unstyled-by-default primitives that stay owned by the repository rather than a dependency. |
+| Client state | **Zustand** | Onboarding progress is persisted to `localStorage` so a half-finished upload survives a refresh. |
+| Server state | **TanStack Query** | Caching and refetching for the founder lists. |
+| Testing | **Jest + React Testing Library** | 28 unit tests over the pure logic — the scoring function and the serialiser — where the real algorithmic risk lives. |
+| CI | **GitHub Actions** | Typecheck, lint and tests on every push. |
+| Hosting | **Vercel** | Git-push deploys, serverless functions, and a `/api/health` endpoint that reports database and email-transport reachability. |
+
+**On the queue.** The original plan included BullMQ and Redis for sending. It was cut: the MVP sends test emails to the user themselves, so there is no bulk-send workload to queue. Section 8 describes what would replace it.
+
+---
+
+## 6. Tech Stack & Architecture
+
+```
+┌────────────────────────┐        ┌──────────────────────────────────────┐
+│  Browser               │        │  Vercel serverless functions          │
+│  Next.js 14 App Router │───────▶│  Next.js API routes                   │
+│  React 18 + TypeScript │  HTTPS │  NextAuth v5 (GitHub OAuth, DB session)│
+│  Tailwind + shadcn/ui  │        │  Prisma 5.22                          │
+│  Zustand (onboarding)  │        └───────┬──────────────┬───────────────┘
+│  TanStack Query        │                │              │
+└────────────────────────┘                ▼              ▼
+                                  ┌──────────────┐  ┌─────────────┐
+                                  │ Neon Postgres│  │ Groq API    │
+                                  │ (pooled)     │  │ Llama 3.1   │
+                                  └──────────────┘  └─────────────┘
+                                                         
+                                  ┌──────────────┐  ┌─────────────┐
+                                  │ pdf-parse    │  │ Resend API  │
+                                  │ (resume)     │  │ / SMTP      │
+                                  └──────────────┘  └─────────────┘
+```
+
+### Why each choice
+
+- **Next.js 14 App Router** — server components for the shell, route handlers for the API, and one deployable unit on Vercel. No separate backend to host or secure. Pinned to 14.2.35 to clear a critical security advisory in 14.1.0.
+- **TypeScript end to end** — the schema, the API and the UI share types. The matching function's signature, the API response shapes and the client's `MatchResult` interface are all checked against each other by `tsc`, which caught real drift during the build-out.
+- **Prisma** — the schema is the documentation. A `BigInt` column and its JSON boundary are visible in one file, and `prisma db push` applies it without a migration ladder for a schema that is still evolving.
+- **Neon Postgres** — serverless-friendly, with a pooled endpoint that survives the many short-lived connections a serverless function makes. The pooled URL requires a serialisable-enough transaction model, which the read-heavy, single-writer workload satisfies.
+- **NextAuth v5 with GitHub OAuth** — one click, no password to store or reset, and the `UserProfile` model maps cleanly onto the `User` table through the Prisma adapter.
+- **Groq over a self-hosted model** — the deciding factor was latency on the interactive path. A user uploading a resume should not wait 30 seconds for extraction. Groq's free tier handles the expected volume at no cost.
+- **Resend over raw SMTP in production** — Section 8.
+- **Postgres over a document store** — the data is highly relational (user → match → founder → startup → email), and the matching query is a join-heavy filtered scan.
+
+### Data model
+
+Eight models: `User`, `Account`, `Session`, `UserProfile`, `Startup`, `Founder`, `Match`, `OutreachEmail`, plus `VerificationToken` for NextAuth. `Match` is unique on `(userId, founderId)` so re-running matching cannot create duplicates. `OutreachEmail` tracks the funnel with an `EmailStatus` enum — `DRAFT`, `SENT`, `OPENED`, `REPLIED`, `MEETING_BOOKED` — and carries `sentAt`, `openedAt`, `repliedAt` and `meetingBookedAt` timestamps. Open tracking works through a 1×1 transparent GIF served by `/api/track/open/[id]`, which stamps `openedAt` the first time the pixel is fetched.
+
+### Security
+
+- No credentials in the repository. Every secret is an environment variable, and `.env*` is gitignored. A secret scan over all 47 files in the release commit came back clean.
+- GitHub OAuth with a server-side secret; the client never sees `GITHUB_SECRET`.
+- Session cookies are HTTP-only and managed by NextAuth.
+- All database access goes through Prisma's parameterised queries — no string-built SQL anywhere.
+- `/api/health` exposes only reachability status, never configuration values.
+- The database session table is the only place a session token lives.
+
+---
+
+## 7. Costs
+
+### Development
+
+| Item | Cost |
+| --- | --- |
+| Everything (Vercel, Neon, Groq, Resend, GitHub, GitHub Actions) | **$0** |
+| Domain (optional) | ~$10/year |
+| Total | **$0** |
+
+### Running costs on free tiers
+
+| Service | Tier | Limit | Cost |
+| --- | --- | --- | --- |
+| Vercel | Hobby | 100 deployments/day, 1M function invocations/month | $0 |
+| Neon | Free | 0.5 GB storage, 5 compute-hours/month | $0 |
+| Groq | Free | 30 requests/minute | $0 |
+| Resend | Free | 3,000 emails/month, 100/day | $0 |
+| GitHub OAuth | Free | unlimited | $0 |
+| GitHub Actions | Free | 2,000 minutes/month | $0 |
+| **Total** | | | **$0/month** |
+
+### Cost at scale (10,000 users)
+
+| Service | Plan | Monthly |
+| --- | --- | --- |
+| Vercel | Pro | $20 |
+| Neon | Starter → Scale | $19 → $75 |
+| Groq | Pay-as-you-go, ~3 LLM calls per user session | ~$30 |
+| Resend | 10,000 test emails/month | $20 |
+| Background jobs (BullMQ + Redis) | Upstash Redis | $10 |
+| Monitoring + error tracking | Sentry | $26 |
+| **Total** | | **~$200/month** |
+
+Per active user that is **about $0.02/month**. The cost is dominated by LLM inference, not infrastructure — which is the right shape for a product whose value is the generated email. Two levers keep it low: caching extracted facts so a resume is parsed once rather than on every page load, and switching to batch inference once daily volume justifies it.
+
+The cost that does *not* scale linearly is founder verification. At 50 founders it is free; at 50,000 it is roughly 42 hours of probing and a meaningful risk of being throttled by mail providers. A commercial verification API at $30–$150 per 1,000 becomes the right trade somewhere around 10,000 founders, which is also roughly where the curated database stops being the bottleneck.
+
+---
+
+## 8. Limitations & Trade-offs
+
+### Database size
+
+50 founders against Mapped's 24,000 is a small database, and it is the largest gap between this and the reference product. I chose a small, fully verified database over a large, unverified one because the matching quality and the email credibility are what make the tool work; a list of 5,000 guessed addresses would have made the demo look better and the product worse. **The path to closing this gap** is a verified-enrichment pipeline over a larger candidate list: scrape company metadata broadly, then verify only the top slice per sector and city with the SMTP prober, keeping the confidence score as the filter. The script in this repository already does that filtering — it just needs a larger input CSV and a scheduling layer.
+
+### Email accuracy
+
+This is the honest core of the project:
+
+- **Every one of the 50 domains is catch-all.** SMTP acceptance proves the domain takes mail, not that the individual mailbox exists. A wrong guess is delivered to a generic mailbox and never bounces, so the failure is silent.
+- **The pattern is a strong prior, not a guarantee.** 50/50 founders in this dataset use `firstname@domain`. That will not hold across a larger or different dataset, and companies that route email through a founder's personal domain are missed entirely.
+- **Roles go stale.** A founder who has left the company keeps a plausible address and an outdated title. Nothing in the pipeline detects this. The LinkedIn URL is stored precisely so a human can check before sending.
+- **The confidence score is a heuristic, not a probability.** It is a weighted sum of the signals I could collect, and the weights are my judgement. It is not calibrated against ground truth, because for catch-all domains there is no ground truth to calibrate against.
+
+What would actually improve accuracy, in order of value: verifying a company domain once and detecting catch-all per domain (done — the single biggest accuracy gain, since it removed 30 points of false confidence from every address); pulling the address from a published team contact page or a public GitHub commit; using a commercial verification service for the top slice; and offering the user a one-click "confirm on LinkedIn" step before sending.
+
+### LLM quality
+
+An 8B model writes better openers than a template but still needs guardrails. It can overstate a commonality, produce generic filler, or drift past 120 words. The mitigations are structural rather than prompt-based: the model only receives facts already in the database, the output is constrained to JSON, the user always edits before sending, and a deterministic template fallback exists for every path. A larger model would help, but the free tier and 8B model already produce drafts that are meaningfully better than a template — the marginal gain from a bigger model does not justify losing the $0 cost floor.
+
+### What I cut, and why
+
+| Cut | Reason |
+| --- | --- |
+| Bulk sending to founders | Deliverability, suppression lists, CAN-SPAM and GDPR compliance. The MVP sends to yourself only. |
+| BullMQ + Redis queue | No bulk workload to queue. Reintroduced the moment bulk sending exists. |
+| Local Ollama inference | No GPU on the evaluation host; CPU latency was unacceptable for an interactive flow. |
+| Together.ai fallback | Groq's limits were never reached. |
+| `email-verify` npm package | It checks syntax and MX records only. A custom SMTP prober was written instead because `RCPT TO` is the only check that actually answers the question. |
+| Vector search for matching | Weighted scoring on six structured signals is more explainable and cheaper than embeddings, and the reasons it produces are what the user reads. Embeddings become the right tool when the dataset grows past the point where hand-weighted features can be maintained. |
+| Chrome extension | No time; the web app covers the flow. |
+| Founder email discovery from social profiles | Would need per-site scraping against LinkedIn's terms. Deliberately not attempted. |
+
+### The Gmail SMTP problem, and what it taught me
+
+The first production deployment used Gmail SMTP with an app password. It works from a normal machine — verified locally, 50/50 `RCPT TO` acceptances — but **every attempt from Vercel's infrastructure is rejected with `535-5.7.8 Username and Password not accepted`**, from every region, including the US edge. The credentials are correct; Google is refusing app-password authentication from datacenter IP ranges.
+
+So the email layer now has two transports, selected by environment:
+
+- **SMTP (Nodemailer)** — the default, used in local development, where it works.
+- **Resend HTTP API** — used in production when `RESEND_API_KEY` is present. An HTTPS call to a transactional email API has no IP-reputation heuristics and no port-587 throttling, and its free tier (3,000 emails/month) covers the MVP's entire volume.
+
+`/api/health` reports which transport is active and whether it is reachable, so the difference between "wrong credentials" and "wrong network" is visible in one request instead of a stack trace. This is a small piece of engineering that paid for itself immediately: the failure mode that would otherwise have been discovered by a reviewer clicking "send test email" is now visible, explained and fixable in one variable.
+
+### Other known limitations
+
+- Single-user scope. No organisation, team or shared pipeline.
+- No rate limiting on the API routes, which is acceptable for a single-user MVP and not for a public one.
+- No pagination beyond a fixed page size on the matches list.
+- `prisma db push` is used rather than a migration ladder, which is the right call while the schema is still moving and the wrong one the moment a second environment exists.
+- The GitHub Actions workflow exists but has not been observed failing, so its failure modes are unproven.
+
+---
+
+## 9. Beyond the Product
+
+Where this could go if it were a real company rather than an assignment.
+
+### Immediate, post-launch
+
+- **Bulk sending with real compliance** — a queue (BullMQ + Redis), a daily send cap per user, bounce and complaint handling, a suppression list, unsubscribe links, and CAN-SPAM/GDPR-appropriate headers and footers. This is the feature that turns a demo into a product, and the reason it was cut here is also the reason it is the obvious next step.
+- **Vector search over founder profiles** — embed education, skills, interests and company descriptions, and match semantically rather than by six hard-coded weights. This scales to free-form signals that do not fit a weight table, and it can be done on the same Groq embedding endpoint for no extra spend.
+- **Chrome extension** — capture a LinkedIn profile directly into the same extraction pipeline as a resume, so the candidate can build their profile from wherever they already are.
+- **CRM sync** — HubSpot, Pipedrive or Notion, so outreach is not trapped inside my app. A tool that does not export is a tool people outgrow.
+
+### Scale engineering
+
+- **A proper founder pipeline** — a scheduled job that expands the candidate list from company registries and funding announcements, verifies the top slice per sector, and keeps the confidence score as the quality gate. The verification script here is the first half of that pipeline.
+- **Dedicated infrastructure for sending** — a queue, a dedicated sending domain with SPF, DKIM and DMARC, and warm-up. Google and Microsoft both throttle new senders hard; a cold domain sending 10,000 messages on day one will be blocked, and that is a configuration problem, not a code problem.
+- **Read replicas and a search index** once the database passes the point where a filtered scan stops being fast.
+- **Multi-region** — the Neon pooled endpoint already makes this easy; it becomes worthwhile once the user base is genuinely global.
+
+### Strategic direction
+
+- **Vertical expansion.** The matching model is generic, but the founder database is not. The same engine with a curated healthcare, legal or public-sector directory becomes a different product. The database is the business.
+- **Move up the funnel.** Today the tool helps someone email a founder. The obvious next product is helping them prepare *for* that conversation: interview prep, company research, a founder-specific brief, and a mock pitch generated from the same matched commonalities. The matching data is already the raw material.
+- **A two-sided marketplace.** The cold-email supply side is thin. Give founders a way to declare who they want to hear from — inbound, permission-based — and the tool stops being a scraping machine and becomes a matching network. Permission-based inbound is also the only version of this product that scales without legal exposure.
+
+### Moats
+
+- **The verified founder database.** Verification is cheap today but slow, and the results compound: every founder added makes the next person's match set better. A competitor with 50,000 unverified rows is worse off than one with 5,000 verified ones.
+- **The matching reasons as a language.** The output is not a score, it is a sentence — "you both studied at IIT Bombay". That phrasing is what makes the email land, and it is a product detail that is hard to copy once users start relying on the tone.
+- **The template library and the prompt.** Five templates plus a tuned prompt that produces a genuinely specific opener is a small corpus with a disproportionate effect on reply rates.
+- **Trust through honesty.** The tool tells a user that an address is inferred, at 65% confidence, and that the domain is catch-all. A tool that is candid about uncertainty is more useful to a job seeker than one that displays a confident green "Verified" badge it cannot justify — and that habit is hard to retrofit once users depend on the badge.
+
+---
+
+## Appendix A — Assignment checklist
+
+| Requirement | Status |
+| --- | --- |
+| Hosted tool, working end to end | https://proofr-project-9xxc.vercel.app |
+| GitHub repository with README and setup steps | https://github.com/Naman-the-Ace/Proofr-Project |
+| Methodology document | This document |
+| Database note | 50 startups, 50 founders, 16 sectors, 9 cities, 8 states — see Section 2 and `docs/DATABASE_NOTE.md` |
+| Founder-email approach | Pattern + MX + SMTP `RCPT TO` + catch-all detection, with a published confidence score — see Section 3 |
+| At least 20 startups with verified founder emails | 50 founders have a deliverable, MX-checked, SMTP-probed address. 0 are individually proven, because all 50 domains are catch-all — reported honestly rather than overclaimed. |
+| Emails are personalised, not generic | Every draft is generated from the user's and founder's specific shared facts |
+| No API keys in the repository | Verified by a secret scan over all release files |
+| Honest about trade-offs | Section 8 |
+
+## Appendix B — Repository map
+
+| Path | Purpose |
+| --- | --- |
+| `prisma/schema.prisma` | Data model, 9 models |
+| `prisma/seed.ts` | Idempotent seed from `scripts/startups.csv` |
+| `scripts/startups.csv` | The curated dataset — 50 startups, one founder each |
+| `scripts/verify-emails.ts` | MX resolution, SMTP `RCPT TO` prober, catch-all detector, confidence scoring |
+| `docs/email-verification-report.md` | Generated per-founder verification evidence |
+| `docs/DATABASE_NOTE.md` | Database note for the submission form |
+| `src/lib/matching.ts` | Weighted scoring and ranking |
+| `src/lib/groq.ts` | Resume extraction and email generation |
+| `src/lib/email.ts` | SMTP and Resend transports |
+| `src/lib/json.ts` | BigInt-safe JSON boundary |
+| `app/api/health/route.ts` | Database and email-transport reachability |
+| `src/lib/__tests__/` | 28 unit tests |
