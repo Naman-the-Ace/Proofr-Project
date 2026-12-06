@@ -138,7 +138,7 @@ export default function DetailsPage() {
             <Label>Preferred Sectors *</Label>
             <Select
               value={formData.preferredSectors as unknown as string}
-              onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value as string[] }))}
+              onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value as unknown as string[] }))}
               multiple
             >
               <SelectTrigger className="w-full">
