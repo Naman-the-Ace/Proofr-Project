@@ -23,12 +23,18 @@ const SECTORS = [
 export default function DetailsPage() {
   const router = useRouter()
   const { setAdditionalDetails, markStepComplete, setStep } = useOnboardingStore()
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    hometown: string
+    highSchool: string
+    activities: string
+    interests: string
+    preferredSectors: string[]
+  }>({
     hometown: '',
     highSchool: '',
     activities: '',
     interests: '',
-    preferredSectors: [] as string[],
+    preferredSectors: [],
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
 
