@@ -1,13 +1,13 @@
 import nodemailer from 'nodemailer'
 
+const smtpUser = process.env.SMTP_USER?.trim()
+const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '')
+
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587'),
   secure: false,
-  auth:
-    process.env.SMTP_USER && process.env.SMTP_PASS
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-      : undefined,
+  auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
 })
 
 export async function sendTestEmail(

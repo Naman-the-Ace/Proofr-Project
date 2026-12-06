@@ -66,7 +66,7 @@ export default function DetailsPage() {
       toast({ title: 'Profile complete!', description: 'Now finding your matches...' })
       markStepComplete(3)
       setStep(4)
-      router.push('/dashboard/matches')
+      router.push('/matches')
     } catch {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
     } finally {
@@ -153,7 +153,7 @@ export default function DetailsPage() {
       </Card>
 
       <div className="mt-6 flex justify-end gap-4">
-        <Button variant="outline" onClick={() => router.push('/dashboard/onboarding/extract')}>
+        <Button variant="outline" onClick={() => router.push('/onboarding/extract')}>
           Back
         </Button>
         <Button onClick={handleSubmit} disabled={isSubmitting} size="lg">

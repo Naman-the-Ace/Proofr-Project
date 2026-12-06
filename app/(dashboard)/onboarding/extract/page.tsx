@@ -70,7 +70,7 @@ export default function ExtractPage() {
       toast({ title: 'Saved', description: 'Profile updated successfully' })
       markStepComplete(2)
       setStep(3)
-      router.push('/dashboard/onboarding/details')
+      router.push('/onboarding/details')
     } catch {
       toast({ title: 'Error', description: 'Failed to save profile', variant: 'destructive' })
     }
@@ -204,7 +204,7 @@ export default function ExtractPage() {
       </Card>
 
       <div className="mt-6 flex justify-end gap-4">
-        <Button variant="outline" onClick={() => router.push('/dashboard/onboarding/upload')}>
+        <Button variant="outline" onClick={() => router.push('/onboarding/upload')}>
           Back
         </Button>
         <Button onClick={handleSave}>

@@ -76,7 +76,7 @@ export default function UploadPage() {
       // Mark step 1 complete and advance to step 2
       markStepComplete(1)
       setStep(2)
-      router.push('/dashboard/onboarding/extract')
+      router.push('/onboarding/extract')
     } catch (error) {
       toast({ title: 'Upload failed', description: error instanceof Error ? error.message : 'Upload failed', variant: 'destructive' })
     } finally {

@@ -189,7 +189,7 @@ export default function EmailsPage() {
                 <Mail className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
                 <h3 className="text-lg font-medium mb-2">No emails yet</h3>
                 <p className="text-muted-foreground mb-4">Generate emails from the Matches page</p>
-                <Button onClick={() => window.location.href = '/dashboard/matches'}>
+                <Button onClick={() => window.location.href = '/matches'}>
                   Find Founders
                 </Button>
               </CardContent>
@@ -258,7 +258,7 @@ function EmailCard({
                   {email.founder.fullName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
                 </span>
               </div>
-              {email.founder.verifiedEmail && email.founder.emailConfidence && email.founder.emailConfidence > 70 && (
+              {email.founder.verifiedEmail && (
                 <Badge className="absolute -bottom-1 -right-1 bg-green-100 text-green-700 text-xs">
                   Verified
                 </Badge>

@@ -83,8 +83,8 @@ export interface OnboardingStep {
 }
 
 export const ONBOARDING_STEPS: OnboardingStep[] = [
-  { id: 1, title: 'Upload Resume', href: '/dashboard/onboarding/upload', description: 'Upload your CV for AI fact extraction', icon: FileText },
-  { id: 2, title: 'Review Facts', href: '/dashboard/onboarding/extract', description: 'Review and confirm extracted information', icon: User },
-  { id: 3, title: 'Add Details', href: '/dashboard/onboarding/details', description: 'Add hometown, activities, and preferences', icon: Target },
-  { id: 4, title: 'Find Founders', href: '/dashboard/matches', description: 'Get matched with relevant startup founders', icon: Mail },
+  { id: 1, title: 'Upload Resume', href: '/onboarding/upload', description: 'Upload your CV for AI fact extraction', icon: FileText },
+  { id: 2, title: 'Review Facts', href: '/onboarding/extract', description: 'Review and confirm extracted information', icon: User },
+  { id: 3, title: 'Add Details', href: '/onboarding/details', description: 'Add hometown, activities, and preferences', icon: Target },
+  { id: 4, title: 'Find Founders', href: '/matches', description: 'Get matched with relevant startup founders', icon: Mail },
 ]

@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Users, Mail, Kanban, User, Settings, LogOut } from 'lucide-react';
+import { Users, Mail, Kanban, User, LogOut } from 'lucide-react';
 import { signOut } from 'next-auth/react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -19,9 +19,9 @@ import {
 import { ErrorBoundary } from '@/components/error-boundary'
 
 const navigation = [
-  { name: 'Find People', href: '/dashboard/matches', icon: Users },
-  { name: 'Emails', href: '/dashboard/emails', icon: Mail },
-  { name: 'Outreach', href: '/dashboard/outreach', icon: Kanban },
+  { name: 'Find People', href: '/matches', icon: Users },
+  { name: 'Emails', href: '/emails', icon: Mail },
+  { name: 'Outreach', href: '/outreach', icon: Kanban },
 ]
 
 function DashboardContent({
@@ -95,15 +95,9 @@ function DashboardContent({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem asChild>
-                <Link href="/dashboard/profile" className="flex w-full items-center gap-2">
+                <Link href="/onboarding/details" className="flex w-full items-center gap-2">
                   <User className="h-4 w-4" aria-hidden="true" />
-                  Profile
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/settings" className="flex w-full items-center gap-2">
-                  <Settings className="h-4 w-4" aria-hidden="true" />
-                  Settings
+                  My Profile
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/' })} className="flex w-full items-center gap-2 text-destructive">

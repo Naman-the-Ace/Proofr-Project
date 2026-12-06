@@ -372,7 +372,7 @@ function MatchCard({ match, viewMode }: { match: Match; viewMode: 'grid' | 'list
                 {founder.fullName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
               </AvatarFallback>
             </Avatar>
-            {founder.emailConfidence && founder.emailConfidence > 70 && (
+            {founder.verifiedEmail && (
               <Badge className="absolute -bottom-1 -right-1 bg-green-100 text-green-700 text-xs">
                 Verified Email
               </Badge>
@@ -380,14 +380,14 @@ function MatchCard({ match, viewMode }: { match: Match; viewMode: 'grid' | 'list
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <Link href={`/dashboard/profile/${founder.id}`} className="font-semibold text-lg hover:text-primary">
+              <Link href={`/profile/${founder.id}`} className="font-semibold text-lg hover:text-primary">
                 {founder.fullName}
               </Link>
               <Badge variant="outline" className="text-xs">{founder.role}</Badge>
             </div>
             <div className="flex items-center gap-1 text-sm text-muted-foreground">
               <Building2 className="h-3 w-3" />
-              <Link href={`/dashboard/profile/${founder.id}`} className="font-medium hover:text-primary">
+              <Link href={`/profile/${founder.id}`} className="font-medium hover:text-primary">
                 {startup.name}
               </Link>
             </div>
@@ -425,7 +425,7 @@ function MatchCard({ match, viewMode }: { match: Match; viewMode: 'grid' | 'list
           </div>
         )}
 
-        <Link href={`/dashboard/profile/${founder.id}`}>
+        <Link href={`/profile/${founder.id}`}>
           <Button className="w-full" variant="default" size={viewMode === 'list' ? 'sm' : 'default'}>
             View Profile & Generate Email
             <ChevronRight className="ml-2 h-4 w-4" />

@@ -176,7 +176,7 @@ export default function ProfilePage() {
                 <Badge variant="secondary">{founder.role}</Badge>
               </div>
               <div className="flex items-center gap-4 mt-1 text-muted-foreground">
-                <Link href={`/dashboard/profile/${founder.id}`} className="font-medium hover:text-primary flex items-center gap-1">
+                <Link href={`/profile/${founder.id}`} className="font-medium hover:text-primary flex items-center gap-1">
                   <Building2 className="h-4 w-4" />
                   {startup.name}
                 </Link>
@@ -249,11 +249,21 @@ export default function ProfilePage() {
                   <CardTitle>Contact</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
-                  {founder.verifiedEmail && (
+                  {(founder.verifiedEmail || founder.emailPattern) && (
                     <div className="flex items-center gap-2">
                       <Mail className="h-4 w-4" />
-                      <span className="font-medium">{founder.verifiedEmail}</span>
-                      <Badge variant="success" className="text-xs">{founder.emailConfidence}% confidence</Badge>
+                      <span className="font-medium">
+                        {founder.verifiedEmail || founder.emailPattern}
+                      </span>
+                      {founder.verifiedEmail ? (
+                        <Badge variant="success" className="text-xs">
+                          verified mailbox
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-xs">
+                          inferred{ founder.emailConfidence ? ` · ${founder.emailConfidence}% confidence` : '' }
+                        </Badge>
+                      )}
                     </div>
                   )}
                   {founder.linkedinUrl && (

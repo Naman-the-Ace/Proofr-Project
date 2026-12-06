@@ -9,7 +9,7 @@ import { Github, Mail, Lock, AlertCircle } from 'lucide-react'
 
 function LoginForm() {
   const searchParams = useSearchParams()
-  const callbackUrl = searchParams.get('callbackUrl') || '/dashboard/matches'
+  const callbackUrl = searchParams.get('callbackUrl') || '/matches'
   const error = searchParams.get('error')
   const [isLoading, setIsLoading] = useState(false)
 

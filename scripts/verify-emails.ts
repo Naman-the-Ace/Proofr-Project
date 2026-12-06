@@ -51,6 +51,7 @@ interface FounderCheck {
   canonicalPattern: boolean
   mx: MxResult
   freeMailDomain: boolean
+  catchAll: 'skipped' | 'yes' | 'no' | 'unknown'
   smtp: SmtpStatus
   smtpDetail: string | null
   confidence: number
@@ -110,13 +111,17 @@ function scoreFounder(check: Omit<FounderCheck, 'confidence'>): number {
     return 5
   }
 
-  let score = check.canonicalPattern ? 60 : 40
+  let score = check.canonicalPattern ? 55 : 35
 
   if (check.mx.hasMx) score += 15
   if (!check.freeMailDomain) score += 5
-  if (check.smtp === 'accepted') score += 25
+  if (check.smtp === 'accepted') score += 20
 
-  return Math.min(score, 100)
+  // A catch-all domain accepts any local part, so a 250 response is not
+  // evidence that the individual mailbox exists. Reflect that in the score.
+  if (check.catchAll === 'yes') score -= 30
+
+  return Math.max(Math.min(score, 95), 5)
 }
 
 class SmtpSession {
@@ -143,7 +148,13 @@ class SmtpSession {
   static connect(host: string, port: number): Promise<SmtpSession> {
     return new Promise((resolve, reject) => {
       const socket = netConnect({ host, port })
-      socket.once('connect', () => resolve(new SmtpSession(socket)))
+      socket.setTimeout(SMTP_TIMEOUT_MS, () => {
+        socket.destroy(new Error('TCP connect timed out'))
+      })
+      socket.once('connect', () => {
+        socket.setTimeout(0)
+        resolve(new SmtpSession(socket))
+      })
       socket.once('error', reject)
     })
   }
@@ -210,13 +221,21 @@ class SmtpSession {
         rejectUnauthorized: true,
       })
 
+      const timer = setTimeout(() => {
+        secure.destroy(new Error('TLS handshake timed out'))
+      }, SMTP_TIMEOUT_MS)
+
       secure.once('secureConnect', () => {
+        clearTimeout(timer)
         this.socket = secure
         this.buffer = ''
         this.attach(secure)
         resolve()
       })
-      secure.once('error', reject)
+      secure.once('error', error => {
+        clearTimeout(timer)
+        reject(error)
+      })
     })
   }
 
@@ -233,65 +252,78 @@ async function probeRecipient(
   from: string,
   recipient: string
 ): Promise<SmtpResult> {
-  let session: SmtpSession | null = null
+  const holder: { session: SmtpSession | null } = { session: null }
 
   try {
-    session = await SmtpSession.connect(host, port)
+    const probe = async (): Promise<SmtpResult> => {
+      holder.session = await SmtpSession.connect(host, port)
+      const session = holder.session
 
-    const greeting = await session.read()
-    if (greeting.code !== 220) {
-      return { status: 'error', code: greeting.code, message: 'Unexpected greeting' }
-    }
-
-    const ehlo = await session.command('EHLO proofr-verifier')
-    if (ehlo.code !== 250) {
-      return { status: 'error', code: ehlo.code, message: 'EHLO rejected' }
-    }
-
-    const capabilities = ehlo.lines.join('\n').toUpperCase()
-    if (capabilities.includes('STARTTLS')) {
-      const starttls = await session.command('STARTTLS')
-      if (starttls.code !== 220) {
-        return { status: 'error', code: starttls.code, message: 'STARTTLS refused' }
+      const greeting = await session.read()
+      if (greeting.code !== 220) {
+        return { status: 'error', code: greeting.code, message: 'Unexpected greeting' }
       }
 
-      await session.upgrade(host)
-      await session.command('EHLO proofr-verifier')
+      const ehlo = await session.command('EHLO proofr-verifier')
+      if (ehlo.code !== 250) {
+        return { status: 'error', code: ehlo.code, message: 'EHLO rejected' }
+      }
+
+      const capabilities = ehlo.lines.join('\n').toUpperCase()
+      if (capabilities.includes('STARTTLS')) {
+        const starttls = await session.command('STARTTLS')
+        if (starttls.code !== 220) {
+          return { status: 'error', code: starttls.code, message: 'STARTTLS refused' }
+        }
+
+        await session.upgrade(host)
+        await session.command('EHLO proofr-verifier')
+      }
+
+      const authStart = await session.command('AUTH LOGIN')
+      if (authStart.code !== 334) {
+        return { status: 'error', code: authStart.code, message: 'AUTH LOGIN not offered' }
+      }
+
+      await session.command(Buffer.from(user).toString('base64'))
+      const authPass = await session.command(Buffer.from(pass).toString('base64'))
+      if (authPass.code !== 235) {
+        return { status: 'error', code: authPass.code, message: 'Authentication failed' }
+      }
+
+      const mailFrom = await session.command(`MAIL FROM:<${from}>`)
+      if (mailFrom.code !== 250) {
+        return { status: 'error', code: mailFrom.code, message: 'MAIL FROM rejected' }
+      }
+
+      const rcpt = await session.command(`RCPT TO:<${recipient}>`)
+      const detail = rcpt.lines.join(' ').slice(0, 200)
+
+      if (rcpt.code === 250 || rcpt.code === 251) {
+        return { status: 'accepted', code: rcpt.code, message: detail }
+      }
+
+      if ([550, 551, 553, 501].includes(rcpt.code)) {
+        return { status: 'rejected', code: rcpt.code, message: detail }
+      }
+
+      return { status: 'inconclusive', code: rcpt.code, message: detail }
     }
 
-    const authStart = await session.command('AUTH LOGIN')
-    if (authStart.code !== 334) {
-      return { status: 'error', code: authStart.code, message: 'AUTH LOGIN not offered' }
-    }
-
-    await session.command(Buffer.from(user).toString('base64'))
-    const authPass = await session.command(Buffer.from(pass).toString('base64'))
-    if (authPass.code !== 235) {
-      return { status: 'error', code: authPass.code, message: 'Authentication failed' }
-    }
-
-    const mailFrom = await session.command(`MAIL FROM:<${from}>`)
-    if (mailFrom.code !== 250) {
-      return { status: 'error', code: mailFrom.code, message: 'MAIL FROM rejected' }
-    }
-
-    const rcpt = await session.command(`RCPT TO:<${recipient}>`)
-    const detail = rcpt.lines.join(' ').slice(0, 200)
-
-    if (rcpt.code === 250 || rcpt.code === 251) {
-      return { status: 'accepted', code: rcpt.code, message: detail }
-    }
-
-    if ([550, 551, 553, 501].includes(rcpt.code)) {
-      return { status: 'rejected', code: rcpt.code, message: detail }
-    }
-
-    return { status: 'inconclusive', code: rcpt.code, message: detail }
+    return await Promise.race([
+      probe(),
+      new Promise<SmtpResult>(resolve => {
+        setTimeout(
+          () => resolve({ status: 'error', code: null, message: 'Probe timed out' }),
+          SMTP_TIMEOUT_MS * 2
+        )
+      }),
+    ])
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return { status: 'error', code: null, message }
   } finally {
-    session?.destroy()
+    holder.session?.destroy()
   }
 }
 
@@ -326,10 +358,44 @@ async function main() {
       canonicalPattern: localPart ? isCanonicalPattern(localPart) : false,
       mx,
       freeMailDomain: FREE_MAIL_DOMAINS.has(domain.toLowerCase()),
+      catchAll: 'skipped',
       smtp: 'skipped',
       smtpDetail: null,
       confidence: 0,
     })
+  }
+
+  const catchAllDomains = process.env.RUN_CATCHALL_TEST === '1'
+  const catchAllSampleSize = parseInt(process.env.CATCHALL_SAMPLE_SIZE || '8', 10)
+
+  if (catchAllDomains) {
+    const host = process.env.SMTP_HOST || 'smtp.gmail.com'
+    const port = parseInt(process.env.SMTP_PORT || '587', 10)
+    const user = (process.env.SMTP_USER || '').trim()
+    const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '')
+    const from = process.env.EMAIL_FROM || user
+
+    const domains = [...new Set(checks.map(check => check.domain))].slice(0, catchAllSampleSize)
+
+    console.log(`\nCatch-all probe on ${domains.length} domains.\n`)
+
+    for (const [index, domain] of domains.entries()) {
+      const probeAddress = `zz-probe-${Math.random().toString(36).slice(2, 10)}@${domain}`
+      const result = await probeRecipient(host, port, user, pass, from, probeAddress)
+      const catchAll = result.status === 'accepted' ? 'yes' : result.status === 'rejected' ? 'no' : 'unknown'
+
+      for (const check of checks) {
+        if (check.domain === domain) check.catchAll = catchAll
+      }
+
+      console.log(
+        `  [${index + 1}/${domains.length}] ${domain.padEnd(24)} catch-all=${catchAll.toUpperCase()}`
+      )
+
+      if (index < domains.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, SMTP_DELAY_MS))
+      }
+    }
   }
 
   if (RUN_SMTP) {
@@ -385,7 +451,8 @@ async function main() {
       where: { id: check.founderId },
       data: {
         emailConfidence: check.confidence,
-        verifiedEmail: check.smtp === 'accepted' ? check.address : null,
+        verifiedEmail:
+          check.smtp === 'accepted' && check.catchAll === 'no' ? check.address : null,
       },
     })
     updated++
@@ -393,6 +460,10 @@ async function main() {
 
   const withMx = checks.filter(check => check.mx.hasMx).length
   const canonical = checks.filter(check => check.canonicalPattern).length
+  const catchAllYes = checks.filter(check => check.catchAll === 'yes').length
+  const catchAllNo = checks.filter(check => check.catchAll === 'no').length
+  const catchAllUnknown = checks.filter(check => check.catchAll === 'unknown').length
+  const catchAllTested = catchAllYes + catchAllNo + catchAllUnknown
   const smtpAccepted = checks.filter(check => check.smtp === 'accepted').length
   const smtpRejected = checks.filter(check => check.smtp === 'rejected').length
   const smtpInconclusive = checks.filter(check => check.smtp === 'inconclusive').length
@@ -414,30 +485,38 @@ async function main() {
   lines.push(
     `- SMTP RCPT TO probe: **${smtpTested}** tested, **${smtpAccepted}** accepted, **${smtpRejected}** rejected, **${smtpInconclusive}** inconclusive, **${smtpError}** errors`
   )
+  lines.push(
+    `- Catch-all probe: **${catchAllTested}** domains tested, **${catchAllYes}** accept arbitrary addresses, **${catchAllNo}** reject them, **${catchAllUnknown}** inconclusive`
+  )
   lines.push(`- Rows updated in the database: **${updated}**`)
   lines.push('')
   lines.push('## Confidence Model')
   lines.push('')
   lines.push('| Signal | Points |')
   lines.push('| --- | --- |')
-  lines.push('| Canonical firstname@domain pattern | +60 |')
-  lines.push('| Non-canonical but plausible local part | +40 |')
+  lines.push('| Canonical firstname@domain pattern | +55 |')
+  lines.push('| Non-canonical but plausible local part | +35 |')
   lines.push('| Domain publishes MX records | +15 |')
   lines.push('| Company domain, not a free mail provider | +5 |')
-  lines.push('| SMTP RCPT TO accepted | +25 |')
+  lines.push('| SMTP RCPT TO accepted | +20 |')
+  lines.push('| Domain confirmed catch-all | -30 |')
   lines.push('| SMTP RCPT TO rejected | score reset to 5 |')
+  lines.push('')
+  lines.push(
+    '`verifiedEmail` is only populated when the server accepted the address **and** the domain is not catch-all, so it always means an individual mailbox was proven to exist. Every other address stays in `emailPattern` as a deliverable inference.'
+  )
   lines.push('')
   lines.push('## Per-Founder Detail')
   lines.push('')
   lines.push(
-    '| Startup | Founder | Address | MX | Pattern | SMTP | SMTP Code | Confidence |'
+    '| Startup | Founder | Address | MX | Pattern | Catch-all | SMTP | SMTP Code | Confidence |'
   )
-  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
   for (const check of checks) {
     lines.push(
       `| ${check.startupName} | ${check.fullName} | ${check.address ?? '-'} | ${
         check.mx.hasMx ? 'yes' : 'no'
-      } | ${check.canonicalPattern ? 'canonical' : 'other'} | ${check.smtp} | ${
+      } | ${check.canonicalPattern ? 'canonical' : 'other'} | ${check.catchAll} | ${check.smtp} | ${
         check.smtpDetail ? check.smtpDetail.slice(0, 80) : '-'
       } | ${check.confidence} |`
     )
@@ -451,6 +530,9 @@ async function main() {
   console.log(`Founders checked:        ${checks.length}`)
   console.log(`Domains with MX records: ${withMx}/${checks.length}`)
   console.log(`Canonical pattern:       ${canonical}/${checks.length}`)
+  console.log(
+    `Catch-all: tested ${catchAllTested}, catch-all ${catchAllYes}, strict ${catchAllNo}, unknown ${catchAllUnknown}`
+  )
   console.log(
     `SMTP: tested ${smtpTested}, accepted ${smtpAccepted}, rejected ${smtpRejected}, inconclusive ${smtpInconclusive}, errors ${smtpError}`
   )

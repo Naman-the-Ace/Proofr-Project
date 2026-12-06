@@ -5,7 +5,7 @@ import { useSession, signOut } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { LogOut, User, Settings } from 'lucide-react';
+import { LogOut, User } from 'lucide-react';
 
 export function Header() {
   const { data: session } = useSession()
@@ -21,13 +21,13 @@ export function Header() {
         <nav className="hidden md:flex items-center space-x-6">
           {session ? (
             <>
-              <Link href="/dashboard/matches" className="text-sm font-medium hover:text-primary transition-colors">
+              <Link href="/matches" className="text-sm font-medium hover:text-primary transition-colors">
                 Find People
               </Link>
-              <Link href="/dashboard/emails" className="text-sm font-medium hover:text-primary transition-colors">
+              <Link href="/emails" className="text-sm font-medium hover:text-primary transition-colors">
                 Emails
               </Link>
-              <Link href="/dashboard/outreach" className="text-sm font-medium hover:text-primary transition-colors">
+              <Link href="/outreach" className="text-sm font-medium hover:text-primary transition-colors">
                 Outreach
               </Link>
             </>
@@ -62,15 +62,9 @@ export function Header() {
                   </div>
                 </div>
                 <DropdownMenuItem asChild>
-                  <Link href="/dashboard/profile" className="flex w-full items-center gap-2">
+                  <Link href="/onboarding/details" className="flex w-full items-center gap-2">
                     <User className="h-4 w-4" />
-                    Profile
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/settings" className="flex w-full items-center gap-2">
-                    <Settings className="h-4 w-4" />
-                    Settings
+                    My Profile
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/' })} className="flex w-full items-center gap-2 text-destructive">
