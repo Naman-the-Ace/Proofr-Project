@@ -22,6 +22,20 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect \
             --source /repo --no-git --redact --verbose
+      # Scrubbing a file does not revoke the credential inside it. This asks
+      # each provider whether the secret that was committed still works.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - name: Check that the credentials once committed are no longer live
+        run: npm run check:secrets
+        env:
+          GITHUB_SECRET: ${{ secrets.GITHUB_SECRET }}
+          GITHUB_ID: ${{ secrets.GITHUB_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET }}
 
   lint-and-typecheck:
     runs-on: ubuntu-latest

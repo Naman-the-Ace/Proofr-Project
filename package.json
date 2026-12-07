@@ -24,7 +24,8 @@
     "db:prune": "tsx scripts/prune-stale.ts",
     "smoke:fresh": "node scripts/fresh-user-audit.js",
     "smoke:onboarding": "node scripts/onboarding-journey.js",
-    "smoke:demo": "node scripts/demo-isolation-check.js"
+    "smoke:demo": "node scripts/demo-isolation-check.js",
+    "check:secrets": "node scripts/check-compromised-secrets.js"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
