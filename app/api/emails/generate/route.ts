@@ -85,7 +85,11 @@ export async function POST(request: Request) {
       })
     }
 
-    return Response.json({ email })
+    return Response.json({
+      email,
+      subject: email.subject,
+      body: email.body,
+    })
   } catch (error) {
     console.error('Email generation error:', error)
     return Response.json({ message: 'Failed to generate email' }, { status: 500 })

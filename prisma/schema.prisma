@@ -108,6 +108,7 @@ model OutreachEmail {
   subject         String
   body            String
   status          EmailStatus @default(DRAFT)
+  isTest          Boolean     @default(false)
   sentAt          DateTime?
   openedAt        DateTime?
   repliedAt       DateTime?

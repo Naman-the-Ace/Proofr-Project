@@ -5,6 +5,8 @@ import pdfParse from 'pdf-parse'
 
 export const dynamic = 'force-dynamic'
 
+const MAX_PDF_BYTES = 3.5 * 1024 * 1024
+
 export async function POST(request: Request) {
   try {
     const session = await auth()
@@ -13,34 +15,85 @@ export async function POST(request: Request) {
     }
 
     const formData = await request.formData()
-    const file = formData.get('file') as File
-    const bufferBase64 = formData.get('buffer') as string
+    const file = formData.get('file')
+    const bufferBase64 = formData.get('buffer')
 
-    if (!file || !bufferBase64) {
+    let buffer: Buffer | null = null
+
+    if (file instanceof File && file.size > 0) {
+      if (file.size > MAX_PDF_BYTES) {
+        return Response.json(
+          { message: 'Resume is too large. Please upload a PDF under 3.5MB.' },
+          { status: 413 }
+        )
+      }
+      buffer = Buffer.from(await file.arrayBuffer())
+    } else if (typeof bufferBase64 === 'string' && bufferBase64.length > 0) {
+      buffer = Buffer.from(bufferBase64, 'base64')
+    }
+
+    if (!buffer) {
       return Response.json({ message: 'Missing file or buffer' }, { status: 400 })
     }
 
-    // Decode buffer and parse PDF on server
-    const buffer = Buffer.from(bufferBase64, 'base64')
+    if (buffer.length > MAX_PDF_BYTES) {
+      return Response.json(
+        { message: 'Resume is too large. Please upload a PDF under 3.5MB.' },
+        { status: 413 }
+      )
+    }
+
+    // Reject anything that is not actually a PDF before handing it to the
+    // parser.
+    if (buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+      return Response.json(
+        { message: 'That file does not look like a PDF.' },
+        { status: 400 }
+      )
+    }
+
     const pdfData = await pdfParse(buffer)
     const text = pdfData.text
 
-    // Extract facts using Groq
+    if (!text || text.trim().length < 40) {
+      return Response.json(
+        {
+          message:
+            'We could not read any text from that PDF. Scanned or image-only resumes are not supported yet, so please fill in your details manually.',
+        },
+        { status: 422 }
+      )
+    }
+
     const facts = await extractFactsFromResume(text)
 
-    // Store the raw resume text and extracted facts
+    if (!facts || typeof facts !== 'object') {
+      return Response.json(
+        { message: 'We could not extract facts from that resume. Please try again or fill in your details manually.' },
+        { status: 502 }
+      )
+    }
+
+    const education = Array.isArray(facts.education) ? facts.education : []
+    const companies = Array.isArray(facts.companies) ? facts.companies : []
+    const skills = Array.isArray(facts.skills) ? facts.skills : []
+    const interests = Array.isArray(facts.interests) ? facts.interests : []
+    const activities = Array.isArray(facts.activities) ? facts.activities : []
+    const hometown = typeof facts.hometown === 'string' ? facts.hometown : ''
+    const highSchool = typeof facts.highSchool === 'string' ? facts.highSchool : ''
+
     await prisma.userProfile.upsert({
       where: { userId: session.user.id },
       update: {
         resumeText: text,
-        extractedFacts: facts,
-        education: facts.education || [],
-        companies: facts.companies || [],
-        skills: facts.skills || [],
-        interests: facts.interests || [],
-        hometown: facts.hometown || '',
-        highSchool: facts.highSchool || '',
-        activities: facts.activities || [],
+        extractedFacts: facts as object,
+        education,
+        companies,
+        skills,
+        interests,
+        hometown,
+        highSchool,
+        activities,
       },
       create: {
         userId: session.user.id,
@@ -48,14 +101,14 @@ export async function POST(request: Request) {
         name: session.user.name || undefined,
         image: session.user.image || undefined,
         resumeText: text,
-        extractedFacts: facts,
-        education: facts.education || [],
-        companies: facts.companies || [],
-        skills: facts.skills || [],
-        interests: facts.interests || [],
-        hometown: facts.hometown || '',
-        highSchool: facts.highSchool || '',
-        activities: facts.activities || [],
+        extractedFacts: facts as object,
+        education,
+        companies,
+        skills,
+        interests,
+        hometown,
+        highSchool,
+        activities,
         preferredSectors: [],
       },
     })

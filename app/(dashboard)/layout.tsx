@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Users, Mail, Kanban, User, LogOut } from 'lucide-react';
+import { Users, Mail, Kanban, User, LogOut, Sparkles } from 'lucide-react';
 import { signOut } from 'next-auth/react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -35,7 +35,7 @@ function DashboardContent({
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login')
+      router.replace('/login')
     }
   }, [status, router])
 
@@ -48,7 +48,14 @@ function DashboardContent({
     )
   }
 
-  if (!session) return null
+  if (!session) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" role="status" aria-label="Redirecting to sign in">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <span className="sr-only">Redirecting to sign in...</span>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -76,6 +83,23 @@ function DashboardContent({
               </Link>
             )
           })}
+          <div className="border-t my-4" role="separator" />
+          <div className="px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Setup
+          </div>
+          <Link
+            href="/onboarding"
+            className={cn(
+              'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+              pathname.startsWith('/onboarding')
+                ? 'bg-primary/10 text-primary'
+                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+            )}
+            aria-current={pathname.startsWith('/onboarding') ? 'page' : undefined}
+          >
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+            Complete your profile
+          </Link>
           <div className="border-t my-4" role="separator" />
           <div className="px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Account

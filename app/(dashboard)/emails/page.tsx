@@ -33,13 +33,20 @@ interface EmailDraft {
   matchReasons: string[]
 }
 
+interface EditValues {
+  subject: string
+  body: string
+}
+
+const TABS = ['all', 'DRAFT', 'SENT', 'REPLIED'] as const
+
 export default function EmailsPage() {
   const [emails, setEmails] = useState<EmailDraft[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('all')
+  const [activeTab, setActiveTab] = useState<string>('all')
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editSubject, setEditSubject] = useState('')
-  const [editBody, setEditBody] = useState('')
+  const [edits, setEdits] = useState<Record<string, EditValues>>({})
+  const [busyId, setBusyId] = useState<string | null>(null)
 
   useEffect(() => {
     loadEmails()
@@ -58,14 +65,17 @@ export default function EmailsPage() {
     }
   }
 
-  const filteredEmails = emails.filter(e => {
-    if (activeTab === 'all') return true
-    return e.status === activeTab
-  })
+  const countFor = (tab: string) =>
+    tab === 'all' ? emails.length : emails.filter(e => e.status === tab).length
+
+  const emailsFor = (tab: string) =>
+    tab === 'all' ? emails : emails.filter(e => e.status === tab)
 
   const handleRegenerate = async (email: EmailDraft) => {
+    setBusyId(email.id)
     try {
       const userResponse = await fetch('/api/profile')
+      if (!userResponse.ok) throw new Error('Profile not found')
       const userData = await userResponse.json()
       const userFacts = userData.facts
 
@@ -78,58 +88,116 @@ export default function EmailsPage() {
         }),
       })
 
-      if (!response.ok) throw new Error('Failed to regenerate')
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || 'Failed to regenerate')
+      }
 
       const newEmail = await response.json()
-      setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject: newEmail.subject, body: newEmail.body } : e))
+      const subject = newEmail.subject
+      const body = newEmail.body
+      setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject, body } : e))
+      setEdits(prev => {
+        const next = { ...prev }
+        delete next[email.id]
+        return next
+      })
       toast({ title: 'Regenerated', description: 'New email generated' })
-    } catch {
-      toast({ title: 'Error', description: 'Failed to regenerate email', variant: 'destructive' })
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to regenerate email',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusyId(null)
     }
   }
 
   const startEdit = (email: EmailDraft) => {
     setEditingId(email.id)
-    setEditSubject(email.subject)
-    setEditBody(email.body)
+    setEdits(prev => ({
+      ...prev,
+      [email.id]: { subject: email.subject, body: email.body },
+    }))
+  }
+
+  const cancelEdit = (emailId: string) => {
+    setEditingId(null)
+    setEdits(prev => {
+      const next = { ...prev }
+      delete next[emailId]
+      return next
+    })
+  }
+
+  const setEditValue = (emailId: string, key: keyof EditValues, value: string) => {
+    setEdits(prev => ({
+      ...prev,
+      [emailId]: {
+        subject: prev[emailId]?.subject ?? '',
+        body: prev[emailId]?.body ?? '',
+        [key]: value,
+      },
+    }))
   }
 
   const saveEdit = async (email: EmailDraft) => {
+    const values = edits[email.id]
+    if (!values) return
+    setBusyId(email.id)
     try {
       const response = await fetch(`/api/emails/${email.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subject: editSubject, body: editBody }),
+        body: JSON.stringify({ subject: values.subject, body: values.body }),
       })
 
       if (!response.ok) throw new Error('Failed to save')
 
-      setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject: editSubject, body: editBody } : e))
-      setEditingId(null)
+      setEmails(prev => prev.map(e => e.id === email.id ? { ...e, subject: values.subject, body: values.body } : e))
+      cancelEdit(email.id)
       toast({ title: 'Saved', description: 'Email updated' })
     } catch {
       toast({ title: 'Error', description: 'Failed to save email', variant: 'destructive' })
+    } finally {
+      setBusyId(null)
     }
   }
 
   const handleSendTest = async (email: EmailDraft) => {
+    // Use the values being edited for *this* email only, never another
+    // email's draft.
+    const values = edits[email.id]
+    const subject = values?.subject.trim() || email.subject
+    const body = values?.body.trim() || email.body
+    setBusyId(email.id)
     try {
       const response = await fetch('/api/emails/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           founderId: email.founderId,
-          subject: editSubject || email.subject,
-          body: editBody || email.body,
+          subject,
+          body,
         }),
       })
 
-      if (!response.ok) throw new Error('Failed to send')
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || 'Failed to send')
+      }
 
       setEmails(prev => prev.map(e => e.id === email.id ? { ...e, status: 'SENT', sentAt: new Date().toISOString() } : e))
       toast({ title: 'Test email sent', description: 'Check your inbox' })
-    } catch {
-      toast({ title: 'Error', description: 'Failed to send test email', variant: 'destructive' })
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to send test email',
+        variant: 'destructive',
+      })
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -160,62 +228,117 @@ export default function EmailsPage() {
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-6">
         <TabsList>
-          <TabsTrigger value="all">All ({emails.length})</TabsTrigger>
-          <TabsTrigger value="DRAFT">Draft ({emails.filter(e => e.status === 'DRAFT').length})</TabsTrigger>
-          <TabsTrigger value="SENT">Sent ({emails.filter(e => e.status === 'SENT').length})</TabsTrigger>
-          <TabsTrigger value="REPLIED">Replied ({emails.filter(e => e.status === 'REPLIED').length})</TabsTrigger>
+          {TABS.map(tab => (
+            <TabsTrigger key={tab} value={tab}>
+              {tab === 'all' ? 'All' : tab.charAt(0) + tab.slice(1).toLowerCase()} ({countFor(tab)})
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        <TabsContent value="all">
-          {isLoading ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {[...Array(6)].map((_, i) => (
-                <Card key={i} className="animate-pulse">
-                  <CardContent className="pt-6">
-                    <div className="flex items-center gap-4">
-                      <div className="h-12 w-12 rounded-full bg-muted" />
-                      <div className="flex-1 space-y-2">
-                        <div className="h-4 w-3/4 bg-muted rounded" />
-                        <div className="h-3 w-1/2 bg-muted rounded" />
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : filteredEmails.length === 0 ? (
-            <Card className="text-center py-12">
-              <CardContent>
-                <Mail className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-medium mb-2">No emails yet</h3>
-                <p className="text-muted-foreground mb-4">Generate emails from the Matches page</p>
-                <Button onClick={() => window.location.href = '/matches'}>
-                  Find Founders
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {filteredEmails.map((email) => (
-                <EmailCard
-                  key={email.id}
-                  email={email}
-                  editingId={editingId}
-                  editSubject={editSubject}
-                  editBody={editBody}
-                  setEditSubject={setEditSubject}
-                  setEditBody={setEditBody}
-                  onStartEdit={startEdit}
-                  onSaveEdit={saveEdit}
-                  onRegenerate={handleRegenerate}
-                  onSendTest={handleSendTest}
-                  getStatusColor={getStatusColor}
-                />
-              ))}
-            </div>
-          )}
-        </TabsContent>
+        {TABS.map(tab => (
+          <TabsContent key={tab} value={tab}>
+            <EmailList
+              emails={emailsFor(tab)}
+              isLoading={isLoading}
+              editingId={editingId}
+              edits={edits}
+              busyId={busyId}
+              setEditValue={setEditValue}
+              onStartEdit={startEdit}
+              onCancelEdit={cancelEdit}
+              onSaveEdit={saveEdit}
+              onRegenerate={handleRegenerate}
+              onSendTest={handleSendTest}
+              getStatusColor={getStatusColor}
+            />
+          </TabsContent>
+        ))}
       </Tabs>
+    </div>
+  )
+}
+
+function EmailList({
+  emails,
+  isLoading,
+  editingId,
+  edits,
+  busyId,
+  setEditValue,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onRegenerate,
+  onSendTest,
+  getStatusColor,
+}: {
+  emails: EmailDraft[]
+  isLoading: boolean
+  editingId: string | null
+  edits: Record<string, EditValues>
+  busyId: string | null
+  setEditValue: (emailId: string, key: keyof EditValues, value: string) => void
+  onStartEdit: (email: EmailDraft) => void
+  onCancelEdit: (emailId: string) => void
+  onSaveEdit: (email: EmailDraft) => void
+  onRegenerate: (email: EmailDraft) => void
+  onSendTest: (email: EmailDraft) => void
+  getStatusColor: (status: string) => string
+}) {
+  if (isLoading) {
+    return (
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {[...Array(6)].map((_, i) => (
+          <Card key={i} className="animate-pulse">
+            <CardContent className="pt-6">
+              <div className="flex items-center gap-4">
+                <div className="h-12 w-12 rounded-full bg-muted" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-3/4 bg-muted rounded" />
+                  <div className="h-3 w-1/2 bg-muted rounded" />
+                  <div className="h-3 w-1/3 bg-muted rounded" />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    )
+  }
+
+  if (emails.length === 0) {
+    return (
+      <Card className="text-center py-12">
+        <CardContent>
+          <Mail className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
+          <h3 className="text-lg font-medium mb-2">No emails here</h3>
+          <p className="text-muted-foreground mb-4">Generate emails from the Matches page</p>
+          <Button onClick={() => { window.location.href = '/matches' }}>
+            Find Founders
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {emails.map(email => (
+        <EmailCard
+          key={email.id}
+          email={email}
+          editingId={editingId}
+          editValues={edits[email.id]}
+          isBusy={busyId === email.id}
+          setEditValue={(key, value) => setEditValue(email.id, key, value)}
+          onStartEdit={onStartEdit}
+          onCancelEdit={onCancelEdit}
+          onSaveEdit={onSaveEdit}
+          onRegenerate={onRegenerate}
+          onSendTest={onSendTest}
+          getStatusColor={getStatusColor}
+        />
+      ))}
     </div>
   )
 }
@@ -223,11 +346,11 @@ export default function EmailsPage() {
 function EmailCard({
   email,
   editingId,
-  editSubject,
-  editBody,
-  setEditSubject,
-  setEditBody,
+  editValues,
+  isBusy,
+  setEditValue,
   onStartEdit,
+  onCancelEdit,
   onSaveEdit,
   onRegenerate,
   onSendTest,
@@ -235,11 +358,11 @@ function EmailCard({
 }: {
   email: EmailDraft
   editingId: string | null
-  editSubject: string
-  editBody: string
-  setEditSubject: (v: string) => void
-  setEditBody: (v: string) => void
+  editValues: EditValues | undefined
+  isBusy: boolean
+  setEditValue: (key: keyof EditValues, value: string) => void
   onStartEdit: (email: EmailDraft) => void
+  onCancelEdit: (emailId: string) => void
   onSaveEdit: (email: EmailDraft) => void
   onRegenerate: (email: EmailDraft) => void
   onSendTest: (email: EmailDraft) => void
@@ -294,24 +417,24 @@ function EmailCard({
             <div>
               <Label className="block text-sm font-medium mb-1">Subject</Label>
               <Input
-                value={editSubject}
-                onChange={e => setEditSubject(e.target.value)}
+                value={editValues?.subject ?? ''}
+                onChange={e => setEditValue('subject', e.target.value)}
                 placeholder="Email subject"
               />
             </div>
             <div>
               <Label className="block text-sm font-medium mb-1">Body</Label>
               <Textarea
-                value={editBody}
-                onChange={e => setEditBody(e.target.value)}
+                value={editValues?.body ?? ''}
+                onChange={e => setEditValue('body', e.target.value)}
                 rows={10}
                 placeholder="Email body"
                 className="font-mono text-sm"
               />
             </div>
             <div className="flex gap-2">
-              <Button onClick={() => onSaveEdit(email)}>Save</Button>
-              <Button variant="outline" onClick={() => onStartEdit({ ...email, id: '' })}>Cancel</Button>
+              <Button onClick={() => onSaveEdit(email)} disabled={isBusy}>Save</Button>
+              <Button variant="outline" onClick={() => onCancelEdit(email.id)} disabled={isBusy}>Cancel</Button>
             </div>
           </div>
         ) : (
@@ -329,12 +452,12 @@ function EmailCard({
                 <Edit2 className="mr-2 h-4 w-4" />
                 Edit
               </Button>
-              <Button onClick={() => onRegenerate(email)} variant="outline">
-                <RefreshCw className="mr-2 h-4 w-4" />
+              <Button onClick={() => onRegenerate(email)} variant="outline" disabled={isBusy}>
+                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Regenerate
               </Button>
-              <Button onClick={() => onSendTest(email)} variant="default">
-                <Mail className="mr-2 h-4 w-4" />
+              <Button onClick={() => onSendTest(email)} variant="default" disabled={isBusy}>
+                {isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
                 Send Test
               </Button>
             </div>

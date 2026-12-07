@@ -1,7 +1,20 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
+
+function nonEmptyStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const cleaned = value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+  return cleaned.length > 0 ? cleaned : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
 
 export async function POST(request: Request) {
   try {
@@ -12,31 +25,50 @@ export async function POST(request: Request) {
 
     const data = await request.json()
 
+    // Only overwrite a field when the client actually sent a meaningful value.
+    // An empty array must never wipe facts that were extracted from the resume.
+    const update: Prisma.UserProfileUpdateInput = {}
+
+    const education = nonEmptyStringArray(data.education)
+    if (education) update.education = education
+
+    const companies = nonEmptyStringArray(data.companies)
+    if (companies) update.companies = companies
+
+    const skills = nonEmptyStringArray(data.skills)
+    if (skills) update.skills = skills
+
+    const interests = nonEmptyStringArray(data.interests)
+    if (interests) update.interests = interests
+
+    const activities = nonEmptyStringArray(data.activities)
+    if (activities) update.activities = activities
+
+    const preferredSectors = nonEmptyStringArray(data.preferredSectors)
+    if (preferredSectors) update.preferredSectors = preferredSectors
+
+    const hometown = nonEmptyString(data.hometown)
+    if (hometown) update.hometown = hometown
+
+    const highSchool = nonEmptyString(data.highSchool)
+    if (highSchool) update.highSchool = highSchool
+
     const profile = await prisma.userProfile.upsert({
       where: { userId: session.user.id },
-      update: {
-        education: data.education || undefined,
-        companies: data.companies || undefined,
-        skills: data.skills || undefined,
-        interests: data.interests || undefined,
-        hometown: data.hometown || undefined,
-        highSchool: data.highSchool || undefined,
-        activities: data.activities || undefined,
-        preferredSectors: data.preferredSectors || undefined,
-      },
+      update,
       create: {
         userId: session.user.id,
         email: session.user.email!,
         name: session.user.name || undefined,
         image: session.user.image || undefined,
-        education: data.education || [],
-        companies: data.companies || [],
-        skills: data.skills || [],
-        interests: data.interests || [],
-        hometown: data.hometown || '',
-        highSchool: data.highSchool || '',
-        activities: data.activities || [],
-        preferredSectors: data.preferredSectors || [],
+        education: nonEmptyStringArray(data.education) ?? [],
+        companies: nonEmptyStringArray(data.companies) ?? [],
+        skills: nonEmptyStringArray(data.skills) ?? [],
+        interests: nonEmptyStringArray(data.interests) ?? [],
+        hometown: nonEmptyString(data.hometown) ?? '',
+        highSchool: nonEmptyString(data.highSchool) ?? '',
+        activities: nonEmptyStringArray(data.activities) ?? [],
+        preferredSectors: nonEmptyStringArray(data.preferredSectors) ?? [],
       },
     })
 

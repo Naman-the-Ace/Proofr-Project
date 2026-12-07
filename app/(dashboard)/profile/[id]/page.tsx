@@ -10,7 +10,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Building2, MapPin, GraduationCap, Briefcase, Mail, Linkedin, Twitter, Sparkles, Loader2, CheckCircle, Send } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { generateColdEmail } from '@/lib/email-generation'
 
 interface FounderProfile {
   id: string
@@ -52,6 +51,8 @@ export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState('overview')
   const [isGeneratingEmail, setIsGeneratingEmail] = useState(false)
   const [generatedEmail, setGeneratedEmail] = useState<{ subject: string; body: string } | null>(null)
+  const [subjectDraft, setSubjectDraft] = useState('')
+  const [bodyDraft, setBodyDraft] = useState('')
 
   const loadFounder = useCallback(async () => {
     try {
@@ -74,55 +75,72 @@ export default function ProfilePage() {
     if (!founder) return
     setIsGeneratingEmail(true)
     try {
-      // Get user profile for email generation
       const userResponse = await fetch('/api/profile')
+      if (!userResponse.ok) throw new Error('Profile not found')
       const userData = await userResponse.json()
       const userFacts = userData.facts
 
-      const email = await generateColdEmail({
-        userName: userData.name || 'User',
-        userEducation: userFacts.education || [],
-        userCompanies: userFacts.companies || [],
-        userSkills: userFacts.skills || [],
-        userInterests: userFacts.interests || [],
-        userHometown: userFacts.hometown || '',
-        userActivities: userFacts.activities || [],
-        founderName: founder.fullName,
-        founderRole: founder.role,
-        companyName: founder.startup.name,
-        sector: founder.startup.sector,
-        founderEducation: founder.education,
-        founderPreviousCompanies: founder.previousCompanies,
-        founderSkills: founder.skills,
-        matchReasons: founder.matchReasons,
+      const response = await fetch('/api/emails/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          founderId: founder.id,
+          userFacts,
+        }),
       })
 
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || 'Failed to generate email')
+      }
+
+      const data = await response.json()
+      const email = { subject: data.subject, body: data.body }
       setGeneratedEmail(email)
+      setSubjectDraft(email.subject)
+      setBodyDraft(email.body)
       toast({ title: 'Email generated', description: 'Review and edit before sending' })
-    } catch {
-      toast({ title: 'Error', description: 'Failed to generate email', variant: 'destructive' })
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to generate email',
+        variant: 'destructive',
+      })
     } finally {
       setIsGeneratingEmail(false)
     }
   }
 
   const handleSendTest = async () => {
-    if (!generatedEmail || !founder) return
+    if (!founder) return
+    const subject = subjectDraft.trim() || generatedEmail?.subject || ''
+    const body = bodyDraft.trim() || generatedEmail?.body || ''
+    if (!subject || !body) {
+      toast({ title: 'Nothing to send', description: 'Generate an email first', variant: 'destructive' })
+      return
+    }
     try {
       const response = await fetch('/api/emails/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           founderId: founder.id,
-          subject: generatedEmail.subject,
-          body: generatedEmail.body,
+          subject,
+          body,
         }),
       })
 
-      if (!response.ok) throw new Error('Failed to send')
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || 'Failed to send')
+      }
       toast({ title: 'Test email sent', description: 'Check your inbox' })
-    } catch {
-      toast({ title: 'Error', description: 'Failed to send test email', variant: 'destructive' })
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to send test email',
+        variant: 'destructive',
+      })
     }
   }
 
@@ -413,14 +431,16 @@ export default function ProfilePage() {
                       <label className="block text-sm font-medium mb-1">Subject</label>
                       <input
                         type="text"
-                        defaultValue={generatedEmail.subject}
+                        value={subjectDraft}
+                        onChange={e => setSubjectDraft(e.target.value)}
                         className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary"
                       />
                     </div>
                     <div>
                       <label className="block text-sm font-medium mb-1">Body</label>
                       <textarea
-                        defaultValue={generatedEmail.body}
+                        value={bodyDraft}
+                        onChange={e => setBodyDraft(e.target.value)}
                         rows={12}
                         className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary font-mono text-sm"
                       />
@@ -430,8 +450,8 @@ export default function ProfilePage() {
                         <Send className="mr-2 h-4 w-4" />
                         Send Test Email to Me
                       </Button>
-                      <Button variant="outline" onClick={() => setGeneratedEmail(null)}>
-                        Regenerate
+                      <Button variant="outline" onClick={handleGenerateEmail} disabled={isGeneratingEmail}>
+                        {isGeneratingEmail ? 'Regenerating...' : 'Regenerate'}
                       </Button>
                     </div>
                   </div>

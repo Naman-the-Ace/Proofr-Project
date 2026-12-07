@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Upload, CheckCircle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
-import { validatePDFFile, fileToBase64 } from '@/lib/pdf-client'
+import { validatePDFFile } from '@/lib/pdf-client'
 import { useOnboardingStore } from '@/lib/onboarding'
 
 export default function UploadPage() {
@@ -56,11 +56,11 @@ export default function UploadPage() {
 
     setIsUploading(true)
     try {
-      const buffer = await fileToBase64(file)
-
+      // Send the PDF once. Sending the raw file *and* a base64 copy doubled
+      // the request body and pushed normal resumes past the platform's
+      // 4.5 MB function payload limit.
       const formData = new FormData()
       formData.append('file', file)
-      formData.append('buffer', buffer)
 
       const response = await fetch('/api/upload', {
         method: 'POST',
@@ -68,7 +68,7 @@ export default function UploadPage() {
       })
 
       if (!response.ok) {
-        const error = await response.json()
+        const error = await response.json().catch(() => ({}))
         throw new Error(error.message || 'Upload failed')
       }
 
@@ -94,7 +94,7 @@ export default function UploadPage() {
       <Card className={cn('transition-all', dragActive && 'ring-2 ring-primary')}>
         <CardHeader>
           <CardTitle>Drop your PDF here or click to browse</CardTitle>
-          <CardDescription>Max 5MB. Text-based PDFs work best.</CardDescription>
+            <CardDescription>Max 3.5MB. Text-based PDFs work best.</CardDescription>
         </CardHeader>
         <CardContent>
           <div

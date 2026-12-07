@@ -1,7 +1,13 @@
 import { prisma } from '@/lib/prisma'
 
 export function generateTrackingPixelUrl(emailId: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  if (!baseUrl) {
+    throw new Error('NEXT_PUBLIC_APP_URL is not set; tracking pixels would point at the wrong host')
+  }
+  if (process.env.NODE_ENV === 'production' && baseUrl.startsWith('http://localhost')) {
+    throw new Error('NEXT_PUBLIC_APP_URL must be the public https URL in production')
+  }
   return `${baseUrl}/api/track/open/${emailId}`
 }
 
@@ -31,5 +37,12 @@ export function addTrackingToEmailBody(body: string, emailId: string): string {
 
 export function addTrackingToEmailHtml(htmlBody: string, emailId: string): string {
   const trackingPixel = generateTrackingPixelHtml(emailId)
-  return htmlBody.replace('</body>', `${trackingPixel}</body>`)
+
+  if (htmlBody.includes('</body>')) {
+    return htmlBody.replace('</body>', `${trackingPixel}</body>`)
+  }
+
+  // The HTML we build has no closing body tag, so append the pixel rather
+  // than silently dropping it.
+  return `${htmlBody}${trackingPixel}`
 }

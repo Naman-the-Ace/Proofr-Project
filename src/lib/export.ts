@@ -1,5 +1,21 @@
 import type { MatchResult, EmailDraft } from '@/types'
 
+function csvEscape(value: string): string {
+  if (/[",\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`
+  }
+  return value
+}
+
+function toCsv(headers: string[], rows: string[][]): string {
+  const lines = [
+    headers.map(csvEscape).join(','),
+    ...rows.map(row => row.map(csvEscape).join(',')),
+  ]
+  // BOM so Excel opens the file as UTF-8 instead of mangling non-ASCII names.
+  return '\uFEFF' + lines.join('\r\n')
+}
+
 export function exportMatchesToCSV(matches: MatchResult[]): string {
   const headers = [
     'Rank',
@@ -46,7 +62,7 @@ export function exportMatchesToCSV(matches: MatchResult[]): string {
     ]
   })
 
-  return [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
+  return toCsv(headers, rows)
 }
 
 export function exportEmailsToCSV(emails: EmailDraft[]): string {
@@ -84,7 +100,7 @@ export function exportEmailsToCSV(emails: EmailDraft[]): string {
     ]
   })
 
-  return [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
+  return toCsv(headers, rows)
 }
 
 export function downloadCSV(content: string, filename: string): void {

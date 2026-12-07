@@ -62,6 +62,8 @@ interface MatchesResponse {
   page: number
   pageSize: number
   hasMore: boolean
+  availableSectors: string[]
+  availableLocations: string[]
 }
 
 interface Filters {
@@ -73,6 +75,14 @@ interface Filters {
 const PAGE_SIZE = 20
 const ALL_FILTER = '__all__'
 
+class MatchesApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function fetchMatches(filters: Filters, page: number): Promise<MatchesResponse> {
   const params = new URLSearchParams()
   if (filters.sector) params.append('sector', filters.sector)
@@ -82,7 +92,13 @@ async function fetchMatches(filters: Filters, page: number): Promise<MatchesResp
   params.append('pageSize', PAGE_SIZE.toString())
 
   const response = await fetch(`/api/matches?${params}`)
-  if (!response.ok) throw new Error('Failed to load matches')
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
+    throw new MatchesApiError(
+      payload.message || 'Failed to load matches',
+      response.status
+    )
+  }
   return response.json()
 }
 
@@ -114,10 +130,12 @@ export default function MatchesPage() {
 
   // Flatten all pages into single array
   const allMatches = data?.pages.flatMap(page => page.matches) || []
+  const totalMatches = data?.pages[0]?.total ?? 0
 
-  // Get unique sectors and locations for filters
-  const sectors = Array.from(new Set(allMatches.map(m => m.founder.startup.sector))).sort()
-  const locations = Array.from(new Set(allMatches.map(m => m.founder.startup.locationCity))).sort()
+  // Filter options come from the whole catalogue, not from the filtered page,
+  // otherwise narrowing one filter would erase the other options.
+  const sectors = data?.pages[0]?.availableSectors || []
+  const locations = data?.pages[0]?.availableLocations || []
 
   // Reset to page 1 when filters change
   const handleFilterChange = useCallback((newFilters: Partial<Filters>) => {
@@ -160,7 +178,7 @@ export default function MatchesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Founder Matches</h1>
           <p className="text-muted-foreground mt-1">
-            {allMatches.length} founders ranked by relevance
+            {totalMatches} founders ranked by relevance
             {hasActiveFilters && <span className="ml-2 text-primary"> (filtered)</span>}
           </p>
         </div>
@@ -250,10 +268,29 @@ export default function MatchesPage() {
       {/* Error state */}
       {error && (
         <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
-          <p className="text-destructive">Failed to load matches. Please try again.</p>
-          <Button variant="outline" size="sm" onClick={() => refetch()} className="mt-2">
-            Retry
-          </Button>
+          {error instanceof MatchesApiError && error.status === 404 ? (
+            <>
+              <p className="text-destructive font-medium">You haven&rsquo;t finished your profile yet</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Upload your resume so we can score you against every founder in the directory.
+              </p>
+              <div className="flex gap-2 mt-3">
+                <Button asChild size="sm">
+                  <Link href="/onboarding/upload">Upload Resume</Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/onboarding/details">Fill in manually</Link>
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-destructive">Failed to load matches. Please try again.</p>
+              <Button variant="outline" size="sm" onClick={() => refetch()} className="mt-2">
+                Retry
+              </Button>
+            </>
+          )}
         </div>
       )}
 
@@ -285,9 +322,13 @@ export default function MatchesPage() {
                 ? 'Try adjusting your filters or complete your profile for better matches' 
                 : 'Complete your profile to get matched with relevant founders'}
             </p>
-            {hasActiveFilters && (
+            {hasActiveFilters ? (
               <Button variant="outline" onClick={clearFilters} className="mt-2">
                 Clear Filters
+              </Button>
+            ) : (
+              <Button asChild className="mt-2">
+                <Link href="/onboarding/upload">Complete your profile</Link>
               </Button>
             )}
           </CardContent>
@@ -331,7 +372,7 @@ export default function MatchesPage() {
           {/* End of results */}
           {!hasNextPage && allMatches.length > 0 && (
             <div className="mt-8 text-center text-muted-foreground">
-              <p>You&rsquo;ve seen all {allMatches.length} matches</p>
+              <p>You&rsquo;ve seen all {totalMatches} matches</p>
             </div>
           )}
         </>

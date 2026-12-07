@@ -18,7 +18,6 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Missing required fields' }, { status: 400 })
     }
 
-    // Get founder and user profile
     const founder = await prisma.founder.findUnique({
       where: { id: founderId },
       include: { startup: true },
@@ -28,7 +27,8 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Founder not found' }, { status: 404 })
     }
 
-    // Create or update outreach email record
+    // Create or update the outreach email record. The status is only moved to
+    // SENT once the provider actually accepts the message.
     const existingEmail = await prisma.outreachEmail.findFirst({
       where: { userId: session.user.id, founderId },
     })
@@ -39,8 +39,7 @@ export async function POST(request: Request) {
           data: {
             subject,
             body,
-            status: 'SENT',
-            sentAt: new Date(),
+            isTest: true,
           },
         })
       : await prisma.outreachEmail.create({
@@ -49,12 +48,13 @@ export async function POST(request: Request) {
             founderId,
             subject,
             body,
-            status: 'SENT',
-            sentAt: new Date(),
+            status: 'DRAFT',
+            isTest: true,
           },
         })
 
-    // Match reasons live on the Match record, not on the Founder
+    const isNewRecord = !existingEmail
+
     const match = await prisma.match.findUnique({
       where: {
         userId_founderId: {
@@ -65,14 +65,15 @@ export async function POST(request: Request) {
     })
     const matchReasonsText = match?.reasons.join(', ') || 'N/A'
 
-    // Add tracking pixel to email body
-    const trackedTextBody = addTrackingToEmailBody(
-      `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${matchReasonsText}`,
-      outreachEmail.id
-    )
+    const footerText = `---
+Sent via Proofr Cold Email Tool (test send)
+Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})
+Match reasons: ${matchReasonsText}`
+
+    const trackedTextBody = addTrackingToEmailBody(`${body}\n\n${footerText}`, outreachEmail.id)
 
     const trackedHtmlBody = addTrackingToEmailHtml(
-      `${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${matchReasonsText}`,
+      `<html><body>${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${matchReasonsText}</body></html>`,
       outreachEmail.id
     )
 
@@ -84,13 +85,29 @@ export async function POST(request: Request) {
     )
 
     if (!result.success) {
+      // The send failed, so a freshly created record must not claim to be sent.
+      if (isNewRecord) {
+        await prisma.outreachEmail.update({
+          where: { id: outreachEmail.id },
+          data: { status: 'DRAFT', sentAt: null },
+        })
+      }
       return Response.json({ message: 'Failed to send email', error: result.error }, { status: 500 })
     }
+
+    const sent = await prisma.outreachEmail.update({
+      where: { id: outreachEmail.id },
+      data: {
+        status: 'SENT',
+        sentAt: new Date(),
+        isTest: true,
+      },
+    })
 
     return Response.json({
       success: true,
       messageId: result.messageId,
-      outreachEmailId: outreachEmail.id,
+      outreachEmailId: sent.id,
       trackingEnabled: true,
     })
   } catch (error) {

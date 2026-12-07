@@ -1,16 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ChevronRight, Sparkles } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { useOnboardingStore } from '@/lib/onboarding'
+import { cn } from '@/lib/utils'
 
 const SECTORS = [
   'Fintech', 'Edtech', 'SaaS', 'Consumer', 'Healthtech',
@@ -36,6 +36,42 @@ export default function DetailsPage() {
     preferredSectors: [],
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+
+  // Prefill from whatever we already know about the user (resume extraction
+  // plus anything saved earlier) so nothing has to be retyped.
+  useEffect(() => {
+    let cancelled = false
+
+    const prefill = async () => {
+      try {
+        const response = await fetch('/api/profile')
+        if (!response.ok) return
+        const data = await response.json()
+        const facts = data.facts || {}
+        if (cancelled) return
+
+        setFormData(prev => ({
+          hometown: facts.hometown || prev.hometown,
+          highSchool: facts.highSchool || prev.highSchool,
+          activities: (facts.activities || []).join(', ') || prev.activities,
+          interests: (facts.interests || []).join(', ') || prev.interests,
+          preferredSectors: facts.preferredSectors?.length
+            ? facts.preferredSectors
+            : prev.preferredSectors,
+        }))
+      } catch {
+        // Prefill is best effort; the form still works without it.
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+
+    prefill()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleSubmit = async () => {
     if (!formData.hometown.trim()) {
@@ -135,19 +171,37 @@ export default function DetailsPage() {
 
           <div>
             <Label>Preferred Sectors *</Label>
-            <Select
-              value={formData.preferredSectors[0] || ''}
-              onValueChange={(value) => setFormData(prev => ({ ...prev, preferredSectors: value ? [value] : [] }))}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select sectors you're interested in..." />
-              </SelectTrigger>
-              <SelectContent>
-                {SECTORS.map((sector) => (
-                  <SelectItem key={sector} value={sector}>{sector}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {SECTORS.map(sector => {
+                const selected = formData.preferredSectors.includes(sector)
+                return (
+                  <button
+                    key={sector}
+                    type="button"
+                    onClick={() => setFormData(prev => ({
+                      ...prev,
+                      preferredSectors: selected
+                        ? prev.preferredSectors.filter(s => s !== sector)
+                        : [...prev.preferredSectors, sector],
+                    }))}
+                    aria-pressed={selected}
+                    className={cn(
+                      'px-3 py-1.5 rounded-full text-sm border transition-colors',
+                      selected
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-background hover:bg-muted border-input'
+                    )}
+                  >
+                    {sector}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">
+              {formData.preferredSectors.length > 0
+                ? `${formData.preferredSectors.length} selected`
+                : 'Pick one or more. Leave empty for no sector preference.'}
+            </p>
           </div>
         </CardContent>
       </Card>
@@ -156,7 +210,7 @@ export default function DetailsPage() {
         <Button variant="outline" onClick={() => router.push('/onboarding/extract')}>
           Back
         </Button>
-        <Button onClick={handleSubmit} disabled={isSubmitting} size="lg">
+        <Button onClick={handleSubmit} disabled={isSubmitting || isLoading} size="lg">
           {isSubmitting ? 'Finding Matches...' : 'Find Founders'}
           <ChevronRight className="ml-2 h-4 w-4" />
         </Button>

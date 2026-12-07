@@ -1,9 +1,11 @@
+export const MAX_RESUME_BYTES = 3.5 * 1024 * 1024
+
 export function validatePDFFile(file: File): { valid: boolean; error?: string } {
   if (file.type !== 'application/pdf') {
     return { valid: false, error: 'File must be a PDF' }
   }
-  if (file.size > 5 * 1024 * 1024) {
-    return { valid: false, error: 'File size must be less than 5MB' }
+  if (file.size > MAX_RESUME_BYTES) {
+    return { valid: false, error: 'File size must be under 3.5MB' }
   }
   return { valid: true }
 }
