@@ -32,8 +32,29 @@ export async function GET(request: Request) {
       where: { userId: session.user.id },
     })
 
+    // The filter options are cheap and useful even before onboarding, so
+    // they are always returned.
+    const startups = await prisma.startup.findMany({
+      select: { sector: true, locationCity: true },
+    })
+    const availableSectors = Array.from(new Set(startups.map(s => s.sector))).sort()
+    const availableLocations = Array.from(new Set(startups.map(s => s.locationCity))).sort()
+
+    // A candidate who has not finished onboarding is a normal state, not an
+    // error. Answering 404 here would put a red entry in the browser console
+    // for every new user, so the empty result is returned as a valid payload
+    // that says why it is empty.
     if (!userProfile) {
-      return Response.json({ message: 'Profile not found. Complete onboarding first.' }, { status: 404 })
+      return Response.json(jsonSafe({
+        matches: [],
+        total: 0,
+        page,
+        pageSize,
+        hasMore: false,
+        availableSectors,
+        availableLocations,
+        onboardingComplete: false,
+      }))
     }
 
     // Score the whole catalogue before paginating. Paginating first would
@@ -103,7 +124,7 @@ export async function GET(request: Request) {
       matchWhere.score = { gte: minScore }
     }
 
-    const [allMatches, totalMatches, startups] = await Promise.all([
+    const [allMatches, totalMatches] = await Promise.all([
       prisma.match.findMany({
         where: matchWhere,
         include: {
@@ -116,13 +137,7 @@ export async function GET(request: Request) {
         take: pageSize,
       }),
       prisma.match.count({ where: matchWhere }),
-      prisma.startup.findMany({
-        select: { sector: true, locationCity: true },
-      }),
     ])
-
-    const availableSectors = Array.from(new Set(startups.map(s => s.sector))).sort()
-    const availableLocations = Array.from(new Set(startups.map(s => s.locationCity))).sort()
 
     return Response.json(jsonSafe({
       matches: allMatches.map(m => ({
@@ -138,6 +153,7 @@ export async function GET(request: Request) {
       hasMore: page * pageSize < totalMatches,
       availableSectors,
       availableLocations,
+      onboardingComplete: true,
     }))
   } catch (error) {
     console.error('Matches error:', error)

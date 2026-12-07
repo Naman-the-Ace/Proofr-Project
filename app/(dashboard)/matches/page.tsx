@@ -64,6 +64,7 @@ interface MatchesResponse {
   hasMore: boolean
   availableSectors: string[]
   availableLocations: string[]
+  onboardingComplete: boolean
 }
 
 interface Filters {
@@ -136,6 +137,7 @@ export default function MatchesPage() {
   // otherwise narrowing one filter would erase the other options.
   const sectors = data?.pages[0]?.availableSectors || []
   const locations = data?.pages[0]?.availableLocations || []
+  const onboardingComplete = data?.pages[0]?.onboardingComplete ?? true
 
   // Reset to page 1 when filters change
   const handleFilterChange = useCallback((newFilters: Partial<Filters>) => {
@@ -178,7 +180,9 @@ export default function MatchesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Founder Matches</h1>
           <p className="text-muted-foreground mt-1">
-            {totalMatches} founders ranked by relevance
+            {onboardingComplete
+              ? `${totalMatches} founders ranked by relevance`
+              : 'Add your profile to get a ranked list'}
             {hasActiveFilters && <span className="ml-2 text-primary"> (filtered)</span>}
           </p>
         </div>
@@ -264,6 +268,28 @@ export default function MatchesPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Not onboarded yet: this is a next step, not an error. */}
+      {!onboardingComplete && !isLoading && (
+        <div className="mb-6 p-6 bg-primary/5 border border-primary/20 rounded-lg">
+          <p className="text-lg font-medium">You haven&rsquo;t finished your profile yet</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Upload your resume and we&rsquo;ll score you against every founder in the directory —
+            shared college, previous company, city, skills and interests.
+          </p>
+          <div className="flex flex-wrap gap-2 mt-4">
+            <Button asChild size="sm">
+              <Link href="/onboarding/upload">Upload Resume</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/onboarding/details">Fill in manually</Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/onboarding">See all steps</Link>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Error state */}
       {error && (

@@ -13,6 +13,9 @@ export type ExtractedFacts = {
 }
 
 export type AdditionalDetails = {
+  education: string[]
+  companies: string[]
+  skills: string[]
   hometown: string
   highSchool: string
   activities: string[]

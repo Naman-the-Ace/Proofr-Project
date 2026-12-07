@@ -1,11 +1,17 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Github, Mail, Lock, AlertCircle, FlaskConical } from 'lucide-react'
+import { Github, Mail, Lock, AlertCircle, FlaskConical, Info } from 'lucide-react'
+
+type OAuthStatus = {
+  ok: boolean
+  reason: string
+  callbackUrl: string
+} | null
 
 function oauthErrorMessage(code: string | null): string {
   if (!code) return ''
@@ -25,6 +31,25 @@ function LoginForm({ demoEnabled }: { demoEnabled: boolean }) {
   const [isLoading, setIsLoading] = useState(false)
   const [isDemoLoading, setIsDemoLoading] = useState(false)
   const [demoError, setDemoError] = useState('')
+  const [oauthStatus, setOauthStatus] = useState<OAuthStatus>(null)
+
+  // Ask the server whether the OAuth app is actually wired to this
+  // deployment. If it is not, say so before the visitor clicks a button that
+  // would dead-end, and point them at the path that does work.
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/auth/oauth-status')
+      .then(response => (response.ok ? response.json() : null))
+      .then(data => {
+        if (!cancelled && data) setOauthStatus(data)
+      })
+      .catch(() => {
+        // If the status cannot be determined, behave exactly as before.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleGitHubSignIn = () => {
     setIsLoading(true)
@@ -49,6 +74,7 @@ function LoginForm({ demoEnabled }: { demoEnabled: boolean }) {
   }
 
   const message = oauthErrorMessage(error)
+  const oauthMisconfigured = oauthStatus?.ok === false
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-12">
@@ -67,6 +93,16 @@ function LoginForm({ demoEnabled }: { demoEnabled: boolean }) {
             <div className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>{message}</span>
+            </div>
+          )}
+
+          {oauthMisconfigured && !message && (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-muted text-sm">
+              <Info className="h-4 w-4 flex-shrink-0 mt-0.5 text-muted-foreground" />
+              <span className="text-muted-foreground">
+                GitHub sign-in is not connected to this deployment yet, so it will send you
+                back here. Use the demo account below to explore the whole product now.
+              </span>
             </div>
           )}
 
@@ -94,7 +130,7 @@ function LoginForm({ demoEnabled }: { demoEnabled: boolean }) {
               <Button
                 onClick={handleDemoSignIn}
                 disabled={isDemoLoading}
-                variant="outline"
+                variant={oauthMisconfigured ? 'default' : 'outline'}
                 className="w-full gap-2"
                 size="lg"
               >

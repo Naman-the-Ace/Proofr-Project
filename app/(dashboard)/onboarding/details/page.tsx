@@ -23,12 +23,18 @@ export default function DetailsPage() {
   const router = useRouter()
   const { setAdditionalDetails, markStepComplete, setStep } = useOnboardingStore()
   const [formData, setFormData] = useState<{
+    education: string
+    companies: string
+    skills: string
     hometown: string
     highSchool: string
     activities: string
     interests: string
     preferredSectors: string[]
   }>({
+    education: '',
+    companies: '',
+    skills: '',
     hometown: '',
     highSchool: '',
     activities: '',
@@ -52,6 +58,9 @@ export default function DetailsPage() {
         if (cancelled) return
 
         setFormData(prev => ({
+          education: (facts.education || []).join(', ') || prev.education,
+          companies: (facts.companies || []).join(', ') || prev.companies,
+          skills: (facts.skills || []).join(', ') || prev.skills,
           hometown: facts.hometown || prev.hometown,
           highSchool: facts.highSchool || prev.highSchool,
           activities: (facts.activities || []).join(', ') || prev.activities,
@@ -81,11 +90,17 @@ export default function DetailsPage() {
 
     setIsSubmitting(true)
     try {
+      const splitList = (value: string) =>
+        value.split(',').map(s => s.trim()).filter(Boolean)
+
       const additionalDetails = {
+        education: splitList(formData.education),
+        companies: splitList(formData.companies),
+        skills: splitList(formData.skills),
         hometown: formData.hometown,
         highSchool: formData.highSchool,
-        activities: formData.activities.split(',').map(s => s.trim()).filter(Boolean),
-        interests: formData.interests.split(',').map(s => s.trim()).filter(Boolean),
+        activities: splitList(formData.activities),
+        interests: splitList(formData.interests),
         preferredSectors: formData.preferredSectors,
       }
 
@@ -114,18 +129,64 @@ export default function DetailsPage() {
     <div className="max-w-2xl mx-auto">
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Add Personal Details</h1>
-        <p className="text-muted-foreground mt-2">Help us find better matches by sharing more about you</p>
+        <p className="text-muted-foreground mt-2">
+          Tell us where you came from and we will find the founders you have the most in
+          common with. Everything here can also be filled in from your resume.
+        </p>
       </div>
 
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
-            <CardTitle>Additional Context</CardTitle>
+            <CardTitle>Your Background</CardTitle>
           </div>
-          <CardDescription>This helps us find founders with shared background and interests</CardDescription>
+          <CardDescription>
+            College, previous employer and skills carry the most weight in the matching
+            algorithm, so fill those in first if you can.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          <div>
+            <Label htmlFor="education">College / University</Label>
+            <Textarea
+              id="education"
+              value={formData.education}
+              onChange={(e) => setFormData(prev => ({ ...prev, education: e.target.value }))}
+              placeholder="e.g., IIT Bombay, BITS Pilani (comma separated)"
+              rows={2}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              The strongest signal in the whole matching algorithm — a shared alma mater is worth
+              30% of the score.
+            </p>
+          </div>
+
+          <div>
+            <Label htmlFor="companies">Previous Companies</Label>
+            <Textarea
+              id="companies"
+              value={formData.companies}
+              onChange={(e) => setFormData(prev => ({ ...prev, companies: e.target.value }))}
+              placeholder="e.g., Flipkart, Zerodha, Razorpay (comma separated)"
+              rows={2}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Worth 25% of the score, so a previous employer is nearly as strong as a shared college.
+            </p>
+          </div>
+
+          <div>
+            <Label htmlFor="skills">Skills</Label>
+            <Textarea
+              id="skills"
+              value={formData.skills}
+              onChange={(e) => setFormData(prev => ({ ...prev, skills: e.target.value }))}
+              placeholder="e.g., Python, Payments, React, SQL (comma separated)"
+              rows={2}
+            />
+          </div>
+
           <div>
             <Label htmlFor="hometown">Hometown *</Label>
             <Input

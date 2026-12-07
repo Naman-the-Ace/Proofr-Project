@@ -78,6 +78,9 @@ export default function ProfilePage() {
       const userResponse = await fetch('/api/profile')
       if (!userResponse.ok) throw new Error('Profile not found')
       const userData = await userResponse.json()
+      if (userData.onboardingComplete === false) {
+        throw new Error('Complete your profile before generating emails')
+      }
       const userFacts = userData.facts
 
       const response = await fetch('/api/emails/generate', {

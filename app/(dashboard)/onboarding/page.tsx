@@ -19,8 +19,9 @@ export default function OnboardingPage() {
   useEffect(() => {
     let cancelled = false
     fetch('/api/profile')
-      .then(response => {
-        if (!cancelled) setHasProfile(response.ok)
+      .then(response => (response.ok ? response.json() : null))
+      .then(data => {
+        if (!cancelled) setHasProfile(data?.onboardingComplete === true)
       })
       .catch(() => {
         if (!cancelled) setHasProfile(false)

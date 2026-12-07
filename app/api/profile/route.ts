@@ -14,12 +14,30 @@ export async function GET() {
       where: { userId: session.user.id },
     })
 
+    // A candidate who has not finished onboarding is a normal state, not a
+    // missing resource. Answering 404 here would put a red error in the
+    // browser console of every new user on every page that reads the
+    // profile, so the empty profile is returned as a valid payload instead.
     if (!profile) {
-      return Response.json({ message: 'Profile not found' }, { status: 404 })
+      return Response.json({
+        name: session.user.name || session.user.email || null,
+        onboardingComplete: false,
+        facts: {
+          education: [],
+          companies: [],
+          skills: [],
+          interests: [],
+          hometown: '',
+          highSchool: '',
+          activities: [],
+          preferredSectors: [],
+        },
+      })
     }
 
     return Response.json({
       name: profile.name,
+      onboardingComplete: true,
       facts: {
         education: profile.education,
         companies: profile.companies,

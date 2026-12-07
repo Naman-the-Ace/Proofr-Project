@@ -14,13 +14,13 @@
 4. **Add Environment Variables** (click "Environment Variables" section):
 
 ```
-DATABASE_URL=postgresql://neondb_owner:npg_5c6bJNpkFEDL@ep-young-poetry-bdrvkbgm-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
-NEXTAUTH_SECRET=TAceYNBYBnTk7woJXO8ZPGS2Yg6En2G7fprYhtWOaMs
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/neondb?sslmode=require
+NEXTAUTH_SECRET=YOUR_RANDOM_32_CHAR_SECRET
 NEXTAUTH_URL=https://your-app.vercel.app
-GITHUB_ID=Ov23liLWuQavQGww8YFz
-GITHUB_SECRET=5fd9876467b05fb6de2aa3f38a2b6d415420ea23
+GITHUB_ID=YOUR_GITHUB_OAUTH_CLIENT_ID
+GITHUB_SECRET=YOUR_GITHUB_OAUTH_CLIENT_SECRET
 GROQ_API_KEY=YOUR_GROQ_API_KEY_HERE
-GROQ_MODEL=llama-3.1-8b-instant
+GROQ_MODEL=qwen/qwen3.8-27b
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=your-email@gmail.com
@@ -29,6 +29,10 @@ EMAIL_FROM=your-email@gmail.com
 NEXT_PUBLIC_APP_URL=https://your-app.vercel.app
 ```
 
+> **Never commit real values into this file.** Every variable above is a placeholder.
+> Copy `.env.example` instead, fill it in locally, and keep it out of git — `.env*` is
+> already gitignored and a secret scan runs on every push.
+>
 > **Note**: Replace `YOUR_GROQ_API_KEY_HERE` with your actual Groq API key from https://console.groq.com
 > Replace `YOUR_GMAIL_APP_PASSWORD_HERE` with your Gmail App Password (not regular password)
 
@@ -73,7 +77,7 @@ vercel --prod
 | `GITHUB_ID` | ✅ | GitHub OAuth App Client ID |
 | `GITHUB_SECRET` | ✅ | GitHub OAuth App Client Secret |
 | `GROQ_API_KEY` | ✅ | Groq API key for LLM (get from console.groq.com) |
-| `GROQ_MODEL` | | Default: llama-3.1-8b-instant |
+| `GROQ_MODEL` | | Default: `qwen/qwen3.8-27b` |
 | `SMTP_HOST` | ✅ | smtp.gmail.com |
 | `SMTP_PORT` | | 587 |
 | `SMTP_USER` | ✅ | Your Gmail address |

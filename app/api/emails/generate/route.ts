@@ -29,8 +29,15 @@ export async function POST(request: Request) {
       }),
     ])
 
-    if (!founder || !userProfile) {
-      return Response.json({ message: 'Founder or user not found' }, { status: 404 })
+    if (!founder) {
+      return Response.json({ message: 'Founder not found' }, { status: 404 })
+    }
+
+    if (!userProfile) {
+      return Response.json(
+        { message: 'Complete your profile before generating emails' },
+        { status: 409 }
+      )
     }
 
     // Get match reasons
