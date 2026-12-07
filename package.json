@@ -13,14 +13,18 @@
     "test:coverage": "jest --coverage",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts",
+    "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "verify:emails": "ts-node --compiler-options {\"module\":\"CommonJS\"} scripts/verify-emails.ts",
+    "verify:emails": "tsx scripts/verify-emails.ts",
     "postinstall": "prisma generate",
     "smoke": "node scripts/e2e-smoke.js",
     "smoke:browser": "node scripts/browser-smoke.js",
     "smoke:ux": "node scripts/ux-check.js",
-    "smoke:oauth": "node scripts/oauth-probe.js"
+    "smoke:oauth": "node scripts/oauth-probe.js",
+    "db:prune": "tsx scripts/prune-stale.ts",
+    "smoke:fresh": "node scripts/fresh-user-audit.js",
+    "smoke:onboarding": "node scripts/onboarding-journey.js",
+    "smoke:demo": "node scripts/demo-isolation-check.js"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
@@ -77,6 +81,7 @@
     "prisma": "^5.10.0",
     "tailwindcss": "^3.4.1",
     "ts-node": "^10.9.2",
+    "tsx": "^4.19.2",
     "typescript": "^5.3.3"
   }
 }

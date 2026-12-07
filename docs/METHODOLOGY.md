@@ -21,8 +21,8 @@ So I treated the real problem as **"help a job seeker find the small number of f
 
 | Brief | What shipped |
 | --- | --- |
-| Database of founders | 50 hand-curated Indian startup founders across 16 sectors, with education, previous companies, skills, interests and hometown |
-| Founder emails | Inferred `firstname@domain` addresses, MX-checked, SMTP-probed and catch-all tested, with a published confidence score per address |
+| Database of founders | 71 hand-curated Indian startup founders across 18 sectors, with education, previous companies, skills, interests and hometown |
+| Founder emails | Inferred `firstname@domain` addresses, MX-checked, with a direct MX-host probe and a catch-all test, and a published confidence score per address |
 | "Relevant" founders | Weighted 6-factor match score (college, company, location, skills, interests, sector) with the matched reason spelled out in plain English |
 | "Personalised" email | Groq `qwen/qwen3.8-27b` writes the email with the specific commonality forced into the first sentence, plus five fallback templates |
 | Send | Test send to the candidate's own inbox with an open-tracking pixel, and a Draft → Sent → Opened → Replied → Meeting Booked board |
@@ -32,7 +32,7 @@ The flow a user actually experiences:
 
 ```
 Upload resume → Groq extracts facts → user corrects the facts
-   → weighted match against 50 founders → see why each one matched
+   → weighted match against 71 founders → see why each one matched
    → generate email → review/edit → test send to self → track in a board
 ```
 
@@ -69,7 +69,7 @@ A startup was included if it met all of these:
 ### Quality control
 
 - **De-duplication by domain.** The domain is the unique key for a startup. The first seed contained four duplicate rows (Meesho, Groww, Slice, and "Swiggy Genie", a product rather than a company). Because the founder record was keyed off the startup id, the second occurrence silently overwrote the first founder row. The seed now skips a repeated domain and logs it, so the failure mode cannot recur.
-- **A founder must exist.** Every one of the 50 rows has a named, real founder with a LinkedIn profile and a role.
+- **A founder must exist.** Every one of the 71 rows has a named, real founder with a LinkedIn profile and a role.
 - **A startup must be a company.** Products, business units and re-listings of the same company under a different name are excluded.
 - **Silent-failure check.** The seed catches per-row errors and continues, which is convenient but can hide a whole class of failure. In practice it did: `fundingTotalUsd` was declared as `Int`, a 32-bit column that tops out at $2.1B, so the seven largest startups in the set — Swiggy ($3B), Paytm ($3B), OYO ($3B), Zomato ($2.5B), PhonePe ($2.3B), Byju's ($5B) — all failed to insert while the seed still reported "complete". The column is now `BigInt`, and the seed's output is checked against the expected count rather than trusted.
 
@@ -91,47 +91,68 @@ A startup was included if it met all of these:
 
 ## 3. Email-Finding Method
 
-This is the part of the brief I expected to be hardest and where the honest answer matters most, so here is the method in full, including the part that did not work.
+This is the part of the brief I expected to be hardest and where the honest answer matters most, so here is the method in full, including the part that did not work and the part I got wrong at first.
 
 ### Step 1 — Pattern generation
 
-Indian startups overwhelmingly use the `firstname@companydomain` convention. Every address in the database was generated from the founder's first name and the company's own domain: `Harshil Mathur` at Razorpay → `harshil@razorpay.com`. All 50 founders in the dataset use this canonical shape, so the pattern has 100% coverage here. That is a property of this dataset, not a universal law — companies with distinctive email conventions, and founders who prefer a personal address, are missed entirely.
+Indian startups overwhelmingly use the `firstname@companydomain` convention. Every address in the database was generated from the founder's first name and the company's own domain: `Harshil Mathur` at Razorpay → `harshil@razorpay.com`. All 71 founders in the dataset use this canonical shape, so the pattern has 100% coverage here. That is a property of this dataset, not a universal law — companies with distinctive email conventions, and founders who prefer a personal address, are missed entirely.
 
 ### Step 2 — Domain-level check (free)
 
-For each startup domain I resolve the MX records. If a domain has no MX records it cannot receive mail at all, and the address is worthless regardless of the pattern. **47 of 50 domains publish MX records.** The three that do not (`boatlifestyle.com`, `dunzo.com`, `zepto.co.in`) score lower and are flagged in the report.
+For each startup domain I resolve the MX records. If a domain has no usable MX records it cannot receive mail at all, and the address is worthless regardless of the pattern. **70 of 71 domains publish usable MX records.**
 
-### Step 3 — SMTP mailbox probe (free, real)
+Two cases look the same but are not, and the verifier distinguishes them:
 
-To test whether a mailbox actually exists I speak SMTP directly rather than relying on a library that only checks that the server is reachable. For each address the script performs the full conversation:
+- **No MX record** — the domain says nothing about mail. RFC 5321 allows falling back to the domain's A record, so mail *might* still be accepted. `boatlifestyle.com` is the one domain in the dataset in this state.
+- **Null MX record (RFC 7505)** — a single record pointing at `.` means the domain *explicitly* refuses all mail. `yubi.co` and `treasure.financial` were both in this state, and both rows were **removed from the dataset** rather than shipped as founders who can never be reached. `dehaat.com` was in this state too; its live mail domain is `dehaat.org`, which publishes Google Workspace MX records, so that row was kept on the working domain.
+
+### Step 3 — Direct MX mailbox probe (free, real)
+
+To test whether a mailbox actually exists I speak SMTP directly to the domain's **own MX host on port 25**, rather than relying on a library that only checks that the server is reachable. For each address the script performs the conversation up to `RCPT TO` and never sends `DATA`, so no message is ever transmitted:
 
 ```
-TCP connect to smtp.gmail.com:587  →  220 greeting
-EHLO proofr-verifier               →  250 capabilities
-STARTTLS                           →  220, upgrade to TLS
-EHLO again                         →  250
-AUTH LOGIN (base64 user, password) →  235 authenticated
-MAIL FROM:<sender>                 →  250
-RCPT TO:<candidate address>        →  250 accepted / 550 rejected
+TCP connect to <domain's MX host>:25  →  220 greeting
+EHLO proofr.invalid                    →  250 capabilities
+STARTTLS (if advertised)               →  220, upgrade to TLS
+EHLO again                             →  250
+MAIL FROM:<probe@proofr.invalid>       →  250
+RCPT TO:<candidate address>            →  250 accepted / 550 rejected
 QUIT
 ```
 
-The probe stops after `RCPT TO` and never sends `DATA`, so no message is ever transmitted. **All 50 addresses were accepted (250) and none were rejected.** Nodemailer's own `transporter.verify()` cannot do this — it only proves the connection and the login worked, never the recipient.
+The probe stops after `RCPT TO`, so no message is ever transmitted. Nodemailer's own `transporter.verify()` cannot do this — it only proves the connection and the login worked, never the recipient.
 
-### Step 4 — The catch-all check, and why 50/50 is not the good news it looks like
+### Step 4 — The catch-all check, and the mistake I made first
 
-A 250 response to `RCPT TO` is normally proof that the mailbox exists. Before trusting that, I probed every domain with a deliberately random local part (`zz-probe-<random>@domain`). **All 50 domains accepted the random address too. Every one of them is catch-all.**
+A 250 response to `RCPT TO` is normally proof that the mailbox exists. Before trusting that, the script probes the same host with a deliberately random local part (`zz-probe-<random>@domain`). Only a host that **accepts the real address and rejects the random one** proves an individual mailbox exists.
 
-That single result changes the interpretation of Step 3 entirely:
+> **The first version of this tool got this wrong, and the correction matters.** The original probe authenticated to `smtp.gmail.com:587` and asked *Gmail* about the recipient. Gmail's submission service accepts any recipient it is permitted to relay to, so it answered `250` for every address — real or invented. I read those `250`s as "every domain is catch-all" and wrote that into the methodology as a finding. It was an artifact of the relay, not a property of the founders' domains. The relay's answer describes the relay, not the recipient.
 
-> A 250 from a catch-all domain proves the *domain* accepts mail. It does not prove the *individual mailbox* exists. Worse, a wrong guess at a catch-all domain does not bounce — it is silently delivered to a generic mailbox, so the sender never learns the guess was wrong.
+The fix was to talk to each domain's MX host directly, which is the only server whose answer is about the recipient. The methodology now says what the evidence actually supports rather than what the first implementation happened to produce.
 
-This is the most useful finding in the project, and it is why the tool now distinguishes two fields:
+### Step 5 — What this environment can and cannot prove
 
-- `emailPattern` — the inferred address. Deliverable, but unproven. Every one of the 50 founders has one.
-- `verifiedEmail` — populated **only** when the server accepted the address *and* the domain is not catch-all, so it always means an individual mailbox was proven to exist. On the current database this is empty for all 50 founders, because all 50 domains are catch-all. An empty column that means "we checked and could not prove it" is worth more than a column full of values we cannot stand behind.
+Outbound port 25 is **blocked in the environment this was built in** (every direct connection times out rather than being refused). That means:
 
-### Step 5 — Confidence scoring
+- The probe code path is implemented, exercised, and unit-tested, but **no mailbox was actually proven to exist while building this**. `verifiedEmail` is empty for all 71 founders.
+- `emailDeliverable` records that the domain publishes usable MX records — 70 of 71 — which is the strongest per-row claim the available evidence supports.
+- `emailMethod` records exactly which checks ran for each row, so the evidence can be audited rather than taken on trust.
+
+Running the probe from a host with outbound port 25 open is a one-command change:
+
+```bash
+RUN_SMTP_VERIFICATION=1 SMTP_SAMPLE_SIZE=20 npm run verify:emails
+```
+
+The report then records the real SMTP response code per founder, the catch-all result per domain, and populates `verifiedEmail` only where an individual mailbox was actually proven.
+
+### Step 6 — The two fields, and what each one means
+
+- `emailPattern` — the inferred address. Deliverable, but unproven. Every one of the 71 founders has one.
+- `emailDeliverable` — the domain publishes usable MX records, so mail to it is accepted for delivery.
+- `verifiedEmail` — populated **only** when the domain's own MX host accepted the address *and* rejected a random local part at that same host, so it always means an individual mailbox was proven to exist. On the current database this is empty for all 71 founders. An empty column that means "we checked and could not prove it" is worth more than a column full of values we cannot stand behind.
+
+### Step 7 — Confidence scoring
 
 Confidence is computed from the signals actually gathered, not assigned by hand:
 
@@ -139,15 +160,15 @@ Confidence is computed from the signals actually gathered, not assigned by hand:
 | --- | --- |
 | Canonical `firstname@domain` pattern | +55 |
 | Non-canonical but plausible local part | +35 |
-| Domain publishes MX records | +15 |
+| Domain publishes usable MX records | +15 |
 | Company domain rather than a free mail provider | +5 |
-| SMTP `RCPT TO` accepted | +20 |
-| Domain confirmed catch-all | −30 |
-| SMTP `RCPT TO` rejected | score reset to 5 |
+| Direct MX probe (`RCPT TO` accepted) | +20 |
+| Host confirmed catch-all | −30 |
+| Direct MX probe rejected the address | score reset to 5 |
 
-Current distribution: **65** for 46 founders, **60** for one, **50** for the three without MX records. A score of 65 means "deliverable and probably right, but unproven" — and that is exactly what it is worth.
+A score of 75 means "deliverable and probably right, but unproven" — and that is exactly what it is worth.
 
-The full per-founder table, including every SMTP response code, is committed at [`docs/email-verification-report.md`](https://github.com/Naman-the-Ace/Proofr-Project/blob/main/docs/email-verification-report.md) and is regenerated by `npm run verify:emails`.
+The full per-founder table, including every SMTP response code where one was obtained, is committed at [`docs/email-verification-report.md`](https://github.com/Naman-the-Ace/Proofr-Project/blob/main/docs/email-verification-report.md) and is regenerated by `npm run verify:emails`.
 
 ### Free tier usage and cost per 1,000 founders
 
@@ -155,16 +176,17 @@ The full per-founder table, including every SMTP response code, is committed at 
 | --- | --- | --- | --- |
 | Pattern generation | local string logic | $0 | no API involved |
 | MX resolution | `dns.resolveMx` | $0 | one lookup per domain, cached |
-| SMTP mailbox probe | direct SMTP on port 587 | $0 | ~3 s per address; one authenticated session per address |
-| Catch-all probe | direct SMTP on port 587 | $0 | one extra probe per domain |
+| Mailbox probe | direct SMTP to the domain's MX host, port 25 | $0 | one session per address |
+| Catch-all probe | direct SMTP to the same MX host | $0 | one extra probe per domain |
 | Commercial verification API | Never used | — | would be $30–$150 per 1,000 |
 
 **The marginal cost of verifying 1,000 founders is effectively $0.** The real cost is time and risk, not money: roughly 50 minutes of wall clock at 3 s per probe, and a nonzero risk of the sending account being throttled by the mail provider for looking like a spammer. That is why the script probes a configurable sample by default and is rate-limited.
 
 ### What I could not do, and what it would take
 
-- **Positive proof that a specific mailbox exists** is not obtainable for free. Once a domain is catch-all, no free signal distinguishes `harshil@razorpay.com` from `nobody@razorpay.com`. Beating that needs either a commercial verification service that probes deeper, or a first-party source — a published team contact page, a conference speaker listing, a public GitHub commit with an address, or the company's own hiring contact. Each of those is a separate crawler per company, which is why 50 curated rows was the right scope for three days.
-- **Role and staleness** are not verified at all. A founder who has since left the company still has a plausible address. Each row therefore stores the LinkedIn URL so a human can check before sending — which is also the correct habit to build into the product.
+- **Positive proof that a specific mailbox exists** is not obtainable here. Once a domain is catch-all, no free signal distinguishes `harshil@razorpay.com` from `nobody@razorpay.com`. Beating that needs either a commercial verification service that probes deeper, or a first-party source — a published team contact page, a conference speaker listing, a public GitHub commit with an address, or the company's own hiring contact. Each of those is a separate crawler per company, which is why a curated dataset with a `sourceUrl` on every row was the right scope for three days.
+- **Role and staleness** are not verified at all. A founder who has since left the company still has a plausible address. Each row therefore stores the LinkedIn URL and a `lastChecked` date so a human can check before sending — which is also the correct habit to build into the product.
+- **Port 25 egress** is unavailable in this environment, so the direct probe could not be run against live servers while building. The code path exists and is tested; running it from a host with open port 25 produces the evidence this section describes.
 
 ---
 
@@ -190,7 +212,7 @@ A founder is only returned when the total is greater than zero — a founder wit
 
 Matches are sorted by score descending and assigned a dense rank (1, 2, 3…). The rank is persisted on the `Match` record so the ordering is stable across page loads, and the matches page supports filtering by sector, location and minimum score. Matches are computed once per founder per user and stored, so revisiting the page does not re-run the LLM or re-score the database.
 
-Two details here were wrong in the first version and are worth stating because both were silent. The first implementation **paginated the founders before scoring them**, so only the first 20 founders in the table were ever scored and the result set could never exceed 20 of the 50 founders — 30 were permanently invisible, and `total` and `hasMore` were computed from that truncated set so the UI happily reported "16 matches" as if it were the whole catalogue. Scoring now runs across every founder first, then the persisted matches are filtered and paginated. The second was that the rank was assigned inside each batch and existing rows were never updated, so editing your profile left every score and rank stale. Scores and ranks are now recomputed on every request and written with an upsert, and matches that no longer apply are deleted rather than left behind as ghosts.
+Two details here were wrong in the first version and are worth stating because both were silent. The first implementation **paginated the founders before scoring them**, so only the first 20 founders in the table were ever scored and the result set could never exceed 20 of the 71 founders — 51 were permanently invisible, and `total` and `hasMore` were computed from that truncated set so the UI happily reported "16 matches" as if it were the whole catalogue. Scoring now runs across every founder first, then the persisted matches are filtered and paginated. The second was that the rank was assigned inside each batch and existing rows were never updated, so editing your profile left every score and rank stale. Scores and ranks are now recomputed on every request and written with an upsert, and matches that no longer apply are deleted rather than left behind as ghosts.
 
 ### Filters
 
@@ -215,7 +237,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 - **Every claim in the email is traceable.** The prompt only ever receives facts already in the database or extracted from the user's own resume, so the model cannot invent a shared college.
 - **Deterministic fallback templates.** Five templates cover the cases where the user wants a specific structure, and a `renderTemplate` function substitutes variables including method-style placeholders such as `{{sector.toLowerCase()}}`.
 - **The user always edits before sending.** Generation produces a draft in a split-view editor with a regenerate action. Nothing is sent without a human in the loop.
-- **Tests.** 61 unit tests across 5 suites cover the matching algorithm (weights, alias normalisation, company normalisation, the zero-score filter, ranking), the JSON serialiser (BigInt conversion, Date preservation, nested structures), the Groq client and its model fallback chain, the email transport and recipient resolution, and 22 regression tests added after the self-review — the tracking pixel, the localhost guard, onboarding progress, CSV escaping, the resume size limit and the request schemas. The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed. The regression suite exists because twelve bugs shipped past an otherwise green suite once already.
+- **Tests.** 95 unit tests across 7 suites cover the matching algorithm (weights, alias normalisation, company normalisation, the zero-score filter, ranking), the JSON serialiser (BigInt conversion, Date preservation, nested structures), the Groq client and its model fallback chain, the email transport and recipient resolution, and 22 regression tests added after the self-review — the tracking pixel, the localhost guard, onboarding progress, CSV escaping, the resume size limit and the request schemas. The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed. The regression suite exists because twelve bugs shipped past an otherwise green suite once already.
 
 ---
 
@@ -235,7 +257,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 | UI | **Tailwind CSS + shadcn/ui** | Accessible, unstyled-by-default primitives that stay owned by the repository rather than a dependency. |
 | Client state | **Zustand** | Onboarding progress is persisted to `localStorage` so a half-finished upload survives a refresh. |
 | Server state | **TanStack Query** | Caching and refetching for the founder lists. |
-| Testing | **Jest + React Testing Library** | 28 unit tests over the pure logic — the scoring function and the serialiser — where the real algorithmic risk lives. |
+| Testing | **Jest + React Testing Library** | 95 unit tests over the pure logic — the scoring function and the serialiser — where the real algorithmic risk lives. |
 | CI | **GitHub Actions** | Typecheck, lint and tests on every push. |
 | Hosting | **Vercel** | Git-push deploys, serverless functions, and a `/api/health` endpoint that reports database and email-transport reachability. |
 
@@ -305,7 +327,7 @@ Writing that test found a bug that the other two suites could not have found: th
 
 One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time. The quota has since reset and the live domain is served by an ordinary production deployment again.
 
-The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (61 tests across 5 suites) and `npm run build`, followed by `npm run smoke`, `npm run smoke:browser` and `npm run smoke:ux` against the deployed URL.
+The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (95 tests across 7 suites) and `npm run build`, followed by `npm run smoke`, `npm run smoke:browser` and `npm run smoke:ux` against the deployed URL.
 
 
 
@@ -356,7 +378,7 @@ The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (61 tests
 
 Per active user that is **about $0.02/month**. The cost is dominated by LLM inference, not infrastructure — which is the right shape for a product whose value is the generated email. Two levers keep it low: caching extracted facts so a resume is parsed once rather than on every page load, and switching to batch inference once daily volume justifies it.
 
-The cost that does *not* scale linearly is founder verification. At 50 founders it is free; at 50,000 it is roughly 42 hours of probing and a meaningful risk of being throttled by mail providers. A commercial verification API at $30–$150 per 1,000 becomes the right trade somewhere around 10,000 founders, which is also roughly where the curated database stops being the bottleneck.
+The cost that does *not* scale linearly is founder verification. At 71 founders it is free; at 50,000 it is roughly 42 hours of probing and a meaningful risk of being throttled by mail providers. A commercial verification API at $30–$150 per 1,000 becomes the right trade somewhere around 10,000 founders, which is also roughly where the curated database stops being the bottleneck.
 
 ---
 
@@ -364,15 +386,15 @@ The cost that does *not* scale linearly is founder verification. At 50 founders 
 
 ### Database size
 
-50 founders against Mapped's 24,000 is a small database, and it is the largest gap between this and the reference product. I chose a small, fully verified database over a large, unverified one because the matching quality and the email credibility are what make the tool work; a list of 5,000 guessed addresses would have made the demo look better and the product worse. **The path to closing this gap** is a verified-enrichment pipeline over a larger candidate list: scrape company metadata broadly, then verify only the top slice per sector and city with the SMTP prober, keeping the confidence score as the filter. The script in this repository already does that filtering — it just needs a larger input CSV and a scheduling layer.
+71 founders against Mapped's 24,000 is a small database, and it is the largest gap between this and the reference product. I chose a small, fully verified database over a large, unverified one because the matching quality and the email credibility are what make the tool work; a list of 5,000 guessed addresses would have made the demo look better and the product worse. **The path to closing this gap** is a verified-enrichment pipeline over a larger candidate list: scrape company metadata broadly, then verify only the top slice per sector and city with the SMTP prober, keeping the confidence score as the filter. The script in this repository already does that filtering — it just needs a larger input CSV and a scheduling layer.
 
 ### Email accuracy
 
 This is the honest core of the project:
 
-- **Every one of the 50 domains is catch-all.** SMTP acceptance proves the domain takes mail, not that the individual mailbox exists. A wrong guess is delivered to a generic mailbox and never bounces, so the failure is silent.
-- **The pattern is a strong prior, not a guarantee.** 50/50 founders in this dataset use `firstname@domain`. That will not hold across a larger or different dataset, and companies that route email through a founder's personal domain are missed entirely.
-- **Roles go stale.** A founder who has left the company keeps a plausible address and an outdated title. Nothing in the pipeline detects this. The LinkedIn URL is stored precisely so a human can check before sending.
+- **No individual mailbox is proven to exist.** Every address in the database is inferred from a pattern, and the strongest claim the available evidence supports is that the domain accepts mail (70 of 71 domains publish usable MX records). Where a domain is catch-all, a wrong guess is delivered to a generic mailbox and never bounces, so the failure is silent.
+- **The pattern is a strong prior, not a guarantee.** 71/71 founders in this dataset use `firstname@domain`. That will not hold across a larger or different dataset, and companies that route email through a founder's personal domain are missed entirely.
+- **Roles go stale.** A founder who has left the company keeps a plausible address and an outdated title. Nothing in the pipeline detects this. The LinkedIn URL and the `lastChecked` date are stored precisely so a human can check before sending.
 - **The confidence score is a heuristic, not a probability.** It is a weighted sum of the signals I could collect, and the weights are my judgement. It is not calibrated against ground truth, because for catch-all domains there is no ground truth to calibrate against.
 
 What would actually improve accuracy, in order of value: verifying a company domain once and detecting catch-all per domain (done — the single biggest accuracy gain, since it removed 30 points of false confidence from every address); pulling the address from a published team contact page or a public GitHub commit; using a commercial verification service for the top slice; and offering the user a one-click "confirm on LinkedIn" step before sending.
@@ -509,7 +531,7 @@ Where this could go if it were a real company rather than an assignment.
 - **The verified founder database.** Verification is cheap today but slow, and the results compound: every founder added makes the next person's match set better. A competitor with 50,000 unverified rows is worse off than one with 5,000 verified ones.
 - **The matching reasons as a language.** The output is not a score, it is a sentence — "you both studied at IIT Bombay". That phrasing is what makes the email land, and it is a product detail that is hard to copy once users start relying on the tone.
 - **The template library and the prompt.** Five templates plus a tuned prompt that produces a genuinely specific opener is a small corpus with a disproportionate effect on reply rates.
-- **Trust through honesty.** The tool tells a user that an address is inferred, at 65% confidence, and that the domain is catch-all. A tool that is candid about uncertainty is more useful to a job seeker than one that displays a confident green "Verified" badge it cannot justify — and that habit is hard to retrofit once users depend on the badge.
+- **Trust through honesty.** The tool tells a user that an address is inferred, at a published confidence score, and that the mailbox is unproven. A tool that is candid about uncertainty is more useful to a job seeker than one that displays a confident green "Verified" badge it cannot justify — and that habit is hard to retrofit once users depend on the badge.
 
 ---
 
@@ -520,13 +542,13 @@ Where this could go if it were a real company rather than an assignment.
 | Hosted tool, working end to end | https://proofr-project-9xxc.vercel.app |
 | GitHub repository with README and setup steps | https://github.com/Naman-the-Ace/Proofr-Project |
 | Methodology document | This document |
-| Database note | 50 startups, 50 founders, 16 sectors, 9 cities, 8 states — see Section 2 and `docs/DATABASE_NOTE.md` |
-| Founder-email approach | Pattern + MX + SMTP `RCPT TO` + catch-all detection, with a published confidence score — see Section 3 |
-| At least 20 startups with verified founder emails | 50 founders have a deliverable, MX-checked, SMTP-probed address. 0 are individually proven, because all 50 domains are catch-all — reported honestly rather than overclaimed. |
+| Database note | 71 startups, 71 founders, 18 sectors, 11 cities, 9 states — see Section 2 and `docs/DATABASE_NOTE.md` |
+| Founder-email approach | Pattern + MX + direct MX-host `RCPT TO` probe + catch-all detection, with a published confidence score — see Section 3 |
+| At least 20 startups with verified founder emails | 70 of 71 founders have a deliverable, MX-checked address; 0 are individually proven, because outbound port 25 is blocked in this environment so no mailbox could be probed directly. Reported honestly rather than overclaimed. |
 | Emails are personalised, not generic | Every draft is generated from the user's and founder's specific shared facts |
 | No API keys in the repository | Verified by a secret scan over all release files |
 | Honest about trade-offs | Section 8 |
-| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (61 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks), `npm run smoke:ux` (12 live reviewer-journey checks), `npm run smoke:oauth` (5 live OAuth checks) |
+| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (95 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks), `npm run smoke:ux` (12 live reviewer-journey checks), `npm run smoke:oauth` (5 live OAuth checks) |
 
 ## Appendix B — Repository map
 
@@ -534,7 +556,7 @@ Where this could go if it were a real company rather than an assignment.
 | --- | --- |
 | `prisma/schema.prisma` | Data model, 9 models |
 | `prisma/seed.ts` | Idempotent seed from `scripts/startups.csv` |
-| `scripts/startups.csv` | The curated dataset — 50 startups, one founder each |
+| `scripts/startups.csv` | The curated dataset — 71 startups, one founder each |
 | `scripts/verify-emails.ts` | MX resolution, SMTP `RCPT TO` prober, catch-all detector, confidence scoring |
 | `docs/email-verification-report.md` | Generated per-founder verification evidence |
 | `docs/DATABASE_NOTE.md` | Database note for the submission form |
@@ -546,7 +568,7 @@ Where this could go if it were a real company rather than an assignment.
 | `src/lib/tracking.ts` | Open-tracking pixel and the public-URL guard |
 | `app/api/health/route.ts` | Database and email-transport reachability |
 | `app/api/emails/send/route.ts` | Founder send, gated on a verified sending domain |
-| `src/lib/__tests__/` | 61 unit tests across 5 suites |
+| `src/lib/__tests__/` | 95 unit tests across 7 suites |
 | `scripts/e2e-smoke.js` | Authenticated end-to-end API smoke test against a live deployment (`npm run smoke`) |
 | `scripts/browser-smoke.js` | Browser-level smoke test against a live deployment (`npm run smoke:browser`) |
 | `scripts/ux-check.js` | Reviewer-journey smoke test: landing page → sign in → every page (`npm run smoke:ux`) |

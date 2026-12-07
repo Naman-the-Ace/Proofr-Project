@@ -1,7 +1,8 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sendTestEmail, resolveTestRecipient } from '@/lib/email'
-import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
+import { composeTestBodies } from '@/lib/outreach-body'
+import { generateTrackingPixelHtml } from '@/lib/tracking'
 import { emailContentSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
@@ -67,23 +68,25 @@ export async function POST(request: Request) {
     })
     const matchReasonsText = match?.reasons.join(', ') || 'N/A'
 
-    const footerText = `---
-Sent via Proofr Cold Email Tool (test send)
-Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})
-Match reasons: ${matchReasonsText}`
-
-    const trackedTextBody = addTrackingToEmailBody(`${body}\n\n${footerText}`, outreachEmail.id)
-
-    const trackedHtmlBody = addTrackingToEmailHtml(
-      `<html><body>${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${matchReasonsText}</body></html>`,
-      outreachEmail.id
+    // A test send goes back to the candidate, so it keeps the product footer
+    // and the tracking pixel. That is the whole point of a test send: the
+    // candidate sees exactly what the instrumented email looks like.
+    const testBodies = composeTestBodies(
+      body,
+      {
+        fullName: founder.fullName,
+        role: founder.role,
+        startupName: founder.startup.name,
+      },
+      matchReasonsText,
+      generateTrackingPixelHtml(outreachEmail.id)
     )
 
     const result = await sendTestEmail(
       resolveTestRecipient(session.user.email),
       subject,
-      trackedTextBody,
-      trackedHtmlBody
+      testBodies.text,
+      testBodies.html
     )
 
     if (!result.success) {

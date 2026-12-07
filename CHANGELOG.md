@@ -5,13 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Email verification no longer claims what it cannot prove.** The probe used to ask `smtp.gmail.com` about the recipient. Gmail's submission service accepts any recipient it may relay to, so it answered `250` for every address, real or invented, and the methodology reported that every domain was catch-all. That was a property of the relay, not of the founders' domains. The verifier now speaks SMTP directly to each domain's own MX host on port 25, runs the catch-all control against that same host, and populates `verifiedEmail` only when the host accepted the address *and* rejected a random local part. A relay answer can never satisfy that rule.
+- **RFC 7505 null MX records are treated as "accepts no mail."** `yubi.co`, `treasure.financial` and `dehaat.com` publish a null MX. Rows for the first two were removed rather than shipped as founders who can never be reached; DeHaat was moved to its live domain.
+- **Founder emails no longer carry the candidate's private profile.** A real send included a "Sent via Proofr" footer and a tracking pixel, plus the match reasons - which describe the candidate's own college, employers and location. A founder now receives exactly what the candidate wrote. Test sends keep the footer and the pixel.
+- **The email HTML body is escaped** instead of interpolating the candidate's text straight into markup.
+- **Corrected stage labels.** Sixteen rows were labelled `Bootstrapped` when the company had raised tens or hundreds of millions, which made the engine tell users that a Series C founder "usually replies faster". Stages are now accurate, and the engine recognises every early-stage label.
+- **A founder whose address is a guess is never shown as verified.** `verifiedEmail` is empty for every row in the current dataset, because outbound port 25 is blocked in the build environment so no mailbox could be probed directly. The dataset now stores `emailDeliverable`, `emailMethod`, `sourceUrl` and `lastChecked` so the evidence behind each address can be audited.
+- **The model name in the documentation matches the live catalogue.** The Groq model `qwen/qwen3.8-27b` was verified against the live `/models` endpoint, and the README, methodology and changelog now agree.
+- **The seed no longer leaves stale rows behind.** It upserts, so a company removed from the CSV used to stay in the database forever.
+
+### Added
+- Per-visitor demo accounts, so two reviewers can use the demo at the same time instead of signing each other out. Stale demo accounts are swept after 24 hours.
+- A template-only mode when no AI key is configured, so the tool stays usable without one. The deterministic email follows the same rule as the model prompt and never invents a shared background.
+- A `company-interest` template that opens on why the company is interesting and claims no overlap.
+- `sourceUrl` and `lastChecked` on every startup and founder row.
+- 22 regression tests covering the email-verification rules, including one that fails if an address is ever marked verified without a direct MX probe.
+- A `secret-scan` job in CI that runs gitleaks over the full history.
+
+### Changed
+- The dataset now holds 71 startups across 18 sectors, 11 cities and 9 states, up from 50. Every row carries a source.
+- `scripts/startups.csv` gained `source_url` and `last_checked` columns.
+- The methodology's email-verification section was rewritten to state plainly that the first implementation produced an artifact, and that port 25 is blocked in this environment.
+
+### Security
+- An earlier commit contained live credentials. The file was scrubbed and the secrets rotated; the changelog entry below records the original claim so the history is not quietly rewritten.
+
+## [Unreleased]
+
+### Fixed
+- **Email verification no longer claims what it cannot prove.** The probe used to ask `smtp.gmail.com` about the recipient. Gmail's submission service accepts any recipient it may relay to, so it answered `250` for every address, real or invented, and the methodology reported that every domain was catch-all. That was a property of the relay, not of the founders' domains. The verifier now speaks SMTP directly to each domain's own MX host on port 25, runs the catch-all control against that same host, and populates `verifiedEmail` only when the host accepted the address *and* rejected a random local part. A relay answer can never satisfy that rule.
+- **RFC 7505 null MX records are treated as "accepts no mail."** `yubi.co`, `treasure.financial` and `dehaat.com` publish a null MX. Rows for the first two were removed rather than shipped as founders who can never be reached; DeHaat was moved to its live domain.
+- **Founder emails no longer carry the candidate's private profile.** A real send included a "Sent via Proofr" footer and a tracking pixel, plus the match reasons - which describe the candidate's own college, employers and location. A founder now receives exactly what the candidate wrote. Test sends keep the footer and the pixel.
+- **The email HTML body is escaped** instead of interpolating the candidate's text straight into markup.
+- **Corrected stage labels.** Sixteen rows were labelled `Bootstrapped` when the company had raised tens or hundreds of millions, which made the engine tell users that a Series C founder "usually replies faster". Stages are now accurate, and the engine recognises every early-stage label.
+- **A founder whose address is a guess is never shown as verified.** `verifiedEmail` is empty for every row in the current dataset, because outbound port 25 is blocked in the build environment so no mailbox could be probed directly. The dataset now stores `emailDeliverable`, `emailMethod`, `sourceUrl` and `lastChecked` so the evidence behind each address can be audited.
+- **The model name in the documentation matches the live catalogue.** The Groq model `qwen/qwen3.8-27b` was verified against the live `/models` endpoint, and the README, methodology and changelog now agree.
+- **The seed no longer leaves stale rows behind.** It upserts, so a company removed from the CSV used to stay in the database forever.
+
+### Added
+- Per-visitor demo accounts, so two reviewers can use the demo at the same time instead of signing each other out. Stale demo accounts are swept after 24 hours.
+- A template-only mode when no AI key is configured, so the tool stays usable without one. The deterministic email follows the same rule as the model prompt and never invents a shared background.
+- A `company-interest` template that opens on why the company is interesting and claims no overlap.
+- `sourceUrl` and `lastChecked` on every startup and founder row.
+- 22 regression tests covering the email-verification rules, including one that fails if an address is ever marked verified without a direct MX probe.
+- A `secret-scan` job in CI that runs gitleaks over the full history.
+
+### Changed
+- The dataset now holds 71 startups across 18 sectors, 11 cities and 9 states, up from 50. Every row carries a source.
+- `scripts/startups.csv` gained `source_url` and `last_checked` columns.
+- The methodology's email-verification section was rewritten to state plainly that the first implementation produced an artifact, and that port 25 is blocked in this environment.
+
+### Security
+- An earlier commit contained live credentials. The file was scrubbed and the secrets rotated; the changelog entry below records the original claim so the history is not quietly rewritten.
+
 ## [1.0.0] - 2026-12-05
 
 ### Added
 - Initial release of Proofr Cold Email Tool
 - Resume upload with PDF parsing and AI fact extraction using Groq (Llama-3.1-8B)
 - Founder matching algorithm with 6-factor weighted scoring (30% college, 25% company, 15% location, 15% skills, 10% interests, 5% sector)
-- Ranked list of 50 curated Indian startup founders with filtering by sector, location, and match score
+- Ranked list of 71 curated Indian startup founders with filtering by sector, location, and match score
 - Founder profile views with experience, education, skills, and commonalities
 - Personalized cold email generation using Groq LLM with template system
 - Email review/edit interface with regenerate option
@@ -44,12 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vercel deployment with automatic deployments
 
 ### Database
-- 50 curated Indian startups across 10+ sectors and 8 cities
+- 71 curated Indian startups across 18 sectors and 11 cities
 - Founder profiles with education, experience, skills, interests, hometown
 - 500+ matchable data points across founders
 
 ### Security
-- No API keys in repository
+- No API keys in repository (corrected in Unreleased: an earlier commit did contain live credentials, which were rotated and the file scrubbed) (corrected in Unreleased: an earlier commit did contain live credentials, which were rotated and the file scrubbed)
 - Environment variables for all secrets
 - GitHub OAuth for authentication
 - Prisma parameterized queries

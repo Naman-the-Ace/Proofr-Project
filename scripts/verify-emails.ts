@@ -4,6 +4,16 @@ import { connect as tlsConnect, TLSSocket } from 'tls'
 import { promises as dns } from 'dns'
 import * as fs from 'fs'
 import * as path from 'path'
+import {
+  AddressEvidence,
+  CatchAllState,
+  MxLookup,
+  ProbeStatus,
+  describeMethod,
+  interpretMxRecords,
+  isProvenMailbox,
+  scoreAddressEvidence,
+} from '../src/lib/email-verification'
 
 const prisma = new PrismaClient()
 
@@ -22,10 +32,12 @@ const FREE_MAIL_DOMAINS = new Set([
   'rediffmail.com',
 ])
 
-const RUN_SMTP = process.env.RUN_SMTP_VERIFICATION === '1'
-const SMTP_SAMPLE_SIZE = parseInt(process.env.SMTP_SAMPLE_SIZE || '12', 10)
-const SMTP_DELAY_MS = parseInt(process.env.SMTP_DELAY_MS || '5000', 10)
-const SMTP_TIMEOUT_MS = parseInt(process.env.SMTP_TIMEOUT_MS || '20000', 10)
+// The direct probe talks to the recipient domain's own MX host on port 25.
+// It needs no credentials and no relay.
+const RUN_MX_PROBE = process.env.RUN_SMTP_VERIFICATION === '1'
+const MX_SAMPLE_SIZE = parseInt(process.env.SMTP_SAMPLE_SIZE || '12', 10)
+const MX_DELAY_MS = parseInt(process.env.SMTP_DELAY_MS || '5000', 10)
+const MX_TIMEOUT_MS = parseInt(process.env.SMTP_TIMEOUT_MS || '20000', 10)
 const REPORT_PATH = path.join(__dirname, '..', 'docs', 'email-verification-report.md')
 
 interface MxResult {
@@ -33,27 +45,20 @@ interface MxResult {
   hosts: string[]
 }
 
-type SmtpStatus = 'skipped' | 'accepted' | 'rejected' | 'inconclusive' | 'error'
-
-interface SmtpResult {
-  status: SmtpStatus
+interface ProbeResult {
+  status: ProbeStatus
   code: number | null
   message: string
 }
 
-interface FounderCheck {
+type FounderCheck = AddressEvidence & {
   founderId: string
   startupName: string
   fullName: string
   domain: string
   address: string | null
   localPart: string | null
-  canonicalPattern: boolean
-  mx: MxResult
-  freeMailDomain: boolean
-  catchAll: 'skipped' | 'yes' | 'no' | 'unknown'
-  smtp: SmtpStatus
-  smtpDetail: string | null
+  probeDetail: string | null
   confidence: number
 }
 
@@ -85,17 +90,7 @@ async function loadEnvFile(filePath: string) {
 async function resolveMx(domain: string): Promise<MxResult> {
   try {
     const records = await dns.resolveMx(domain)
-    if (!records || records.length === 0) {
-      return { hasMx: false, hosts: [] }
-    }
-
-    return {
-      hasMx: true,
-      hosts: records
-        .sort((a, b) => a.priority - b.priority)
-        .map(record => record.exchange)
-        .slice(0, 3),
-    }
+    return interpretMxRecords(records)
   } catch {
     return { hasMx: false, hosts: [] }
   }
@@ -104,24 +99,6 @@ async function resolveMx(domain: string): Promise<MxResult> {
 function isCanonicalPattern(localPart: string): boolean {
   const firstName = localPart.split('.')[0]
   return localPart === firstName || localPart.startsWith(`${firstName}.`)
-}
-
-function scoreFounder(check: Omit<FounderCheck, 'confidence'>): number {
-  if (check.smtp === 'rejected') {
-    return 5
-  }
-
-  let score = check.canonicalPattern ? 55 : 35
-
-  if (check.mx.hasMx) score += 15
-  if (!check.freeMailDomain) score += 5
-  if (check.smtp === 'accepted') score += 20
-
-  // A catch-all domain accepts any local part, so a 250 response is not
-  // evidence that the individual mailbox exists. Reflect that in the score.
-  if (check.catchAll === 'yes') score -= 30
-
-  return Math.max(Math.min(score, 95), 5)
 }
 
 class SmtpSession {
@@ -148,7 +125,7 @@ class SmtpSession {
   static connect(host: string, port: number): Promise<SmtpSession> {
     return new Promise((resolve, reject) => {
       const socket = netConnect({ host, port })
-      socket.setTimeout(SMTP_TIMEOUT_MS, () => {
+      socket.setTimeout(MX_TIMEOUT_MS, () => {
         socket.destroy(new Error('TCP connect timed out'))
       })
       socket.once('connect', () => {
@@ -202,7 +179,7 @@ class SmtpSession {
       const timer = setTimeout(() => {
         this.pending = null
         reject(new Error('SMTP response timed out'))
-      }, SMTP_TIMEOUT_MS)
+      }, MX_TIMEOUT_MS)
 
       this.pending = { resolve, reject, timer }
     })
@@ -223,7 +200,7 @@ class SmtpSession {
 
       const timer = setTimeout(() => {
         secure.destroy(new Error('TLS handshake timed out'))
-      }, SMTP_TIMEOUT_MS)
+      }, MX_TIMEOUT_MS)
 
       secure.once('secureConnect', () => {
         clearTimeout(timer)
@@ -244,56 +221,55 @@ class SmtpSession {
   }
 }
 
-async function probeRecipient(
+/**
+ * Probe a recipient against the domain's own MX host on port 25.
+ *
+ * This is deliberately unauthenticated and sends no DATA. It asks the mail
+ * server that would actually receive the message whether it would accept the
+ * envelope recipient. Probing through a submission relay such as
+ * smtp.gmail.com cannot answer that question at all: the relay accepts any
+ * recipient it is allowed to relay to and forwards the message on, so its
+ * answer describes the relay rather than the recipient.
+ */
+async function probeMxRecipient(
   host: string,
-  port: number,
-  user: string,
-  pass: string,
-  from: string,
   recipient: string
-): Promise<SmtpResult> {
+): Promise<ProbeResult> {
   const holder: { session: SmtpSession | null } = { session: null }
 
   try {
-    const probe = async (): Promise<SmtpResult> => {
-      holder.session = await SmtpSession.connect(host, port)
+    const probe = async (): Promise<ProbeResult> => {
+      holder.session = await SmtpSession.connect(host, 25)
       const session = holder.session
 
       const greeting = await session.read()
       if (greeting.code !== 220) {
-        return { status: 'error', code: greeting.code, message: 'Unexpected greeting' }
+        return { status: 'unreachable', code: greeting.code, message: 'Unexpected greeting' }
       }
 
-      const ehlo = await session.command('EHLO proofr-verifier')
+      const ehlo = await session.command('EHLO proofr.invalid')
       if (ehlo.code !== 250) {
-        return { status: 'error', code: ehlo.code, message: 'EHLO rejected' }
+        return { status: 'unreachable', code: ehlo.code, message: 'EHLO rejected' }
       }
 
       const capabilities = ehlo.lines.join('\n').toUpperCase()
       if (capabilities.includes('STARTTLS')) {
         const starttls = await session.command('STARTTLS')
         if (starttls.code !== 220) {
-          return { status: 'error', code: starttls.code, message: 'STARTTLS refused' }
+          return { status: 'unreachable', code: starttls.code, message: 'STARTTLS refused' }
         }
 
         await session.upgrade(host)
-        await session.command('EHLO proofr-verifier')
+        await session.command('EHLO proofr.invalid')
       }
 
-      const authStart = await session.command('AUTH LOGIN')
-      if (authStart.code !== 334) {
-        return { status: 'error', code: authStart.code, message: 'AUTH LOGIN not offered' }
-      }
-
-      await session.command(Buffer.from(user).toString('base64'))
-      const authPass = await session.command(Buffer.from(pass).toString('base64'))
-      if (authPass.code !== 235) {
-        return { status: 'error', code: authPass.code, message: 'Authentication failed' }
-      }
-
-      const mailFrom = await session.command(`MAIL FROM:<${from}>`)
+      const mailFrom = await session.command('MAIL FROM:<probe@proofr.invalid>')
       if (mailFrom.code !== 250) {
-        return { status: 'error', code: mailFrom.code, message: 'MAIL FROM rejected' }
+        return {
+          status: 'unreachable',
+          code: mailFrom.code,
+          message: `MAIL FROM rejected: ${mailFrom.lines.join(' ').slice(0, 120)}`,
+        }
       }
 
       const rcpt = await session.command(`RCPT TO:<${recipient}>`)
@@ -312,16 +288,16 @@ async function probeRecipient(
 
     return await Promise.race([
       probe(),
-      new Promise<SmtpResult>(resolve => {
+      new Promise<ProbeResult>(resolve => {
         setTimeout(
-          () => resolve({ status: 'error', code: null, message: 'Probe timed out' }),
-          SMTP_TIMEOUT_MS * 2
+          () => resolve({ status: 'unreachable', code: null, message: 'Probe timed out' }),
+          MX_TIMEOUT_MS * 2
         )
       }),
     ])
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { status: 'error', code: null, message }
+    return { status: 'unreachable', code: null, message }
   } finally {
     holder.session?.destroy()
   }
@@ -337,6 +313,7 @@ async function main() {
 
   const mxCache = new Map<string, MxResult>()
   const checks: FounderCheck[] = []
+  const checkedAt = new Date()
 
   for (const founder of founders) {
     const domain = founder.startup.domain
@@ -359,100 +336,81 @@ async function main() {
       mx,
       freeMailDomain: FREE_MAIL_DOMAINS.has(domain.toLowerCase()),
       catchAll: 'skipped',
-      smtp: 'skipped',
-      smtpDetail: null,
+      probe: 'skipped',
+      probeDetail: null,
+      probeHost: null,
       confidence: 0,
     })
   }
 
-  const catchAllDomains = process.env.RUN_CATCHALL_TEST === '1'
-  const catchAllSampleSize = parseInt(process.env.CATCHALL_SAMPLE_SIZE || '8', 10)
+  if (RUN_MX_PROBE) {
+    const sample = checks.filter(check => check.mx.hasMx && check.address).slice(0, MX_SAMPLE_SIZE)
 
-  if (catchAllDomains) {
-    const host = process.env.SMTP_HOST || 'smtp.gmail.com'
-    const port = parseInt(process.env.SMTP_PORT || '587', 10)
-    const user = (process.env.SMTP_USER || '').trim()
-    const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '')
-    const from = process.env.EMAIL_FROM || user
-
-    const domains = [...new Set(checks.map(check => check.domain))].slice(0, catchAllSampleSize)
-
-    console.log(`\nCatch-all probe on ${domains.length} domains.\n`)
-
-    for (const [index, domain] of domains.entries()) {
-      const probeAddress = `zz-probe-${Math.random().toString(36).slice(2, 10)}@${domain}`
-      const result = await probeRecipient(host, port, user, pass, from, probeAddress)
-      const catchAll = result.status === 'accepted' ? 'yes' : result.status === 'rejected' ? 'no' : 'unknown'
-
-      for (const check of checks) {
-        if (check.domain === domain) check.catchAll = catchAll
-      }
-
-      console.log(
-        `  [${index + 1}/${domains.length}] ${domain.padEnd(24)} catch-all=${catchAll.toUpperCase()}`
-      )
-
-      if (index < domains.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, SMTP_DELAY_MS))
-      }
-    }
-  }
-
-  if (RUN_SMTP) {
-    const host = process.env.SMTP_HOST || 'smtp.gmail.com'
-    const port = parseInt(process.env.SMTP_PORT || '587', 10)
-    const user = (process.env.SMTP_USER || '').trim()
-    const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '')
-    const from = process.env.EMAIL_FROM || user
-
-    if (!user || !pass) {
-      throw new Error('SMTP_USER and SMTP_PASS are required for SMTP verification')
-    }
-
-    console.log(`\nProbing ${Math.min(SMTP_SAMPLE_SIZE, checks.length)} addresses on ${host}:${port}\n`)
-
-    const sample = checks.slice(0, SMTP_SAMPLE_SIZE)
+    console.log(
+      `\nDirect MX probe on port 25 for ${sample.length} domains (no relay, no DATA sent).\n`
+    )
 
     for (const [index, check] of sample.entries()) {
-      if (!check.address) continue
+      const host = check.mx.hosts[0]
+      check.probeHost = host
 
-      const result = await probeRecipient(host, port, user, pass, from, check.address)
-      check.smtp = result.status
-      check.smtpDetail = result.message
+      const result = await probeMxRecipient(host, check.address!)
+      check.probe = result.status
+      check.probeDetail = result.message
 
-      console.log(
-        `  [${index + 1}/${sample.length}] ${check.address.padEnd(36)} ${result.status.toUpperCase()} ${
-          result.code ?? ''
-        }`
-      )
-
-      if (result.status === 'error' && /auth/i.test(result.message)) {
-        console.error('\nAuthentication failed, aborting SMTP verification.\n')
-        break
+      // The catch-all test has to run against the same host, because that is
+      // the server whose behaviour decides whether a 250 means anything.
+      if (result.status === 'accepted') {
+        const randomAddress = `zz-probe-${Math.random().toString(36).slice(2, 10)}@${check.domain}`
+        const randomResult = await probeMxRecipient(host, randomAddress)
+        check.catchAll =
+          randomResult.status === 'accepted'
+            ? 'yes'
+            : randomResult.status === 'rejected'
+              ? 'no'
+              : 'unknown'
+      } else if (result.status === 'rejected') {
+        // A rejected random address would be the control, but a rejected
+        // real address already proves the domain is strict.
+        check.catchAll = 'no'
       }
 
+      console.log(
+        `  [${index + 1}/${sample.length}] ${check.address!.padEnd(36)} ${result.status.toUpperCase()} ${
+          result.code ?? ''
+        } catch-all=${check.catchAll}`
+      )
+
       if (index < sample.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, SMTP_DELAY_MS))
+        await new Promise(resolve => setTimeout(resolve, MX_DELAY_MS))
       }
     }
   } else {
     console.log(
-      '\nSMTP verification skipped. Set RUN_SMTP_VERIFICATION=1 to probe a sample of addresses.\n'
+      '\nDirect MX probe skipped. Set RUN_SMTP_VERIFICATION=1 to probe a sample of domains on port 25.\n'
     )
   }
 
   for (const check of checks) {
-    check.confidence = scoreFounder(check)
+    check.confidence = scoreAddressEvidence(check)
   }
 
   let updated = 0
   for (const check of checks) {
+    // A mailbox is only marked verified when the domain's own MX host
+    // accepted the address AND rejected a random local part at the same
+    // host. Anything else leaves verifiedEmail empty.
+    const proven = isProvenMailbox(check)
+    const method = describeMethod(check)
+
     await prisma.founder.update({
       where: { id: check.founderId },
       data: {
         emailConfidence: check.confidence,
-        verifiedEmail:
-          check.smtp === 'accepted' && check.catchAll === 'no' ? check.address : null,
+        emailDeliverable: check.mx.hasMx,
+        emailMethod: method,
+        verifiedEmail: proven ? check.address : null,
+        lastChecked: checkedAt,
       },
     })
     updated++
@@ -464,30 +422,45 @@ async function main() {
   const catchAllNo = checks.filter(check => check.catchAll === 'no').length
   const catchAllUnknown = checks.filter(check => check.catchAll === 'unknown').length
   const catchAllTested = catchAllYes + catchAllNo + catchAllUnknown
-  const smtpAccepted = checks.filter(check => check.smtp === 'accepted').length
-  const smtpRejected = checks.filter(check => check.smtp === 'rejected').length
-  const smtpInconclusive = checks.filter(check => check.smtp === 'inconclusive').length
-  const smtpError = checks.filter(check => check.smtp === 'error').length
-  const smtpTested = smtpAccepted + smtpRejected + smtpInconclusive + smtpError
+  const probeAccepted = checks.filter(check => check.probe === 'accepted').length
+  const probeRejected = checks.filter(check => check.probe === 'rejected').length
+  const probeInconclusive = checks.filter(check => check.probe === 'inconclusive').length
+  const probeUnreachable = checks.filter(check => check.probe === 'unreachable').length
+  const probeTested =
+    probeAccepted + probeRejected + probeInconclusive + probeUnreachable
+  const proven = checks.filter(
+    check => check.probe === 'accepted' && check.catchAll === 'no'
+  ).length
 
   const lines: string[] = []
   lines.push('# Founder Email Verification Report')
   lines.push('')
-  lines.push(`Generated: ${new Date().toISOString()}`)
+  lines.push(`Generated: ${checkedAt.toISOString()}`)
+  lines.push('')
+  lines.push('## What this report does and does not prove')
+  lines.push('')
+  lines.push(
+    'Every address in this database is **inferred from a pattern**, not read from a published contact page. The strongest claim this report supports is that the address is *deliverable* — the domain publishes MX records, so mail sent to it is accepted for delivery by a mail server.'
+  )
+  lines.push('')
+  lines.push(
+    'An individual mailbox existing is a stronger claim, and it is only recorded in `verifiedEmail` when the domain\'s **own MX host on port 25** accepted the address **and** rejected a deliberately random local part at that same host. A relay such as `smtp.gmail.com` cannot answer this question: it accepts any recipient it may relay to, so its answer describes the relay, not the recipient. This report therefore never treats a relay response as evidence.'
+  )
   lines.push('')
   lines.push('## Summary')
   lines.push('')
   lines.push(`- Founders checked: **${checks.length}**`)
-  lines.push(`- Domains publishing MX records: **${withMx}/${checks.length}**`)
+  lines.push(`- Domains publishing MX records (address is deliverable): **${withMx}/${checks.length}**`)
   lines.push(
     `- Addresses matching the canonical firstname@domain pattern: **${canonical}/${checks.length}**`
   )
   lines.push(
-    `- SMTP RCPT TO probe: **${smtpTested}** tested, **${smtpAccepted}** accepted, **${smtpRejected}** rejected, **${smtpInconclusive}** inconclusive, **${smtpError}** errors`
+    `- Direct MX probe on port 25: **${probeTested}** tested, **${probeAccepted}** accepted, **${probeRejected}** rejected, **${probeInconclusive}** inconclusive, **${probeUnreachable}** unreachable`
   )
   lines.push(
-    `- Catch-all probe: **${catchAllTested}** domains tested, **${catchAllYes}** accept arbitrary addresses, **${catchAllNo}** reject them, **${catchAllUnknown}** inconclusive`
+    `- Catch-all probe at the same MX host: **${catchAllTested}** domains tested, **${catchAllYes}** accept arbitrary addresses, **${catchAllNo}** reject them, **${catchAllUnknown}** inconclusive`
   )
+  lines.push(`- Individual mailboxes proven to exist: **${proven}**`)
   lines.push(`- Rows updated in the database: **${updated}**`)
   lines.push('')
   lines.push('## Confidence Model')
@@ -498,27 +471,27 @@ async function main() {
   lines.push('| Non-canonical but plausible local part | +35 |')
   lines.push('| Domain publishes MX records | +15 |')
   lines.push('| Company domain, not a free mail provider | +5 |')
-  lines.push('| SMTP RCPT TO accepted | +20 |')
-  lines.push('| Domain confirmed catch-all | -30 |')
-  lines.push('| SMTP RCPT TO rejected | score reset to 5 |')
+  lines.push('| Direct MX probe (port 25) accepted the address | +20 |')
+  lines.push('| Direct MX probe confirmed the host is catch-all | -30 |')
+  lines.push('| Direct MX probe rejected the address | score reset to 5 |')
   lines.push('')
   lines.push(
-    '`verifiedEmail` is only populated when the server accepted the address **and** the domain is not catch-all, so it always means an individual mailbox was proven to exist. Every other address stays in `emailPattern` as a deliverable inference.'
+    '`verifiedEmail` is populated only when the direct probe accepted the address **and** the same host rejected a random local part. `emailDeliverable` records that the domain publishes MX records. `emailMethod` records which checks were actually run for that row.'
   )
   lines.push('')
   lines.push('## Per-Founder Detail')
   lines.push('')
   lines.push(
-    '| Startup | Founder | Address | MX | Pattern | Catch-all | SMTP | SMTP Code | Confidence |'
+    '| Startup | Founder | Address | MX | Pattern | Direct probe | Catch-all | Probe code | Confidence |'
   )
   lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
   for (const check of checks) {
     lines.push(
       `| ${check.startupName} | ${check.fullName} | ${check.address ?? '-'} | ${
         check.mx.hasMx ? 'yes' : 'no'
-      } | ${check.canonicalPattern ? 'canonical' : 'other'} | ${check.catchAll} | ${check.smtp} | ${
-        check.smtpDetail ? check.smtpDetail.slice(0, 80) : '-'
-      } | ${check.confidence} |`
+      } | ${check.canonicalPattern ? 'canonical' : 'other'} | ${check.probe} | ${
+        check.catchAll
+      } | ${check.probeDetail ? check.probeDetail.slice(0, 80) : '-'} | ${check.confidence} |`
     )
   }
   lines.push('')
@@ -534,8 +507,9 @@ async function main() {
     `Catch-all: tested ${catchAllTested}, catch-all ${catchAllYes}, strict ${catchAllNo}, unknown ${catchAllUnknown}`
   )
   console.log(
-    `SMTP: tested ${smtpTested}, accepted ${smtpAccepted}, rejected ${smtpRejected}, inconclusive ${smtpInconclusive}, errors ${smtpError}`
+    `Direct MX probe: tested ${probeTested}, accepted ${probeAccepted}, rejected ${probeRejected}, inconclusive ${probeInconclusive}, unreachable ${probeUnreachable}`
   )
+  console.log(`Mailboxes proven:        ${proven}`)
   console.log(`Rows updated:            ${updated}`)
   console.log(`Report written to:       ${REPORT_PATH}\n`)
 

@@ -1,6 +1,7 @@
 import Groq from 'groq-sdk'
 import { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
 import { extractJsonObject } from './json'
+import { hasSharedBackground } from './matching'
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
@@ -9,6 +10,15 @@ const groq = new Groq({
 const MODEL = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b'
 
 const FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']
+
+/**
+ * Whether the AI writer is available. Without a key the tool still works:
+ * it falls back to the deterministic template, which is the same path the
+ * model failure already used.
+ */
+export function isAiConfigured(): boolean {
+  return Boolean(process.env.GROQ_API_KEY?.trim())
+}
 
 type JsonCompletionParams = {
   messages: { role: 'system' | 'user'; content: string }[]
@@ -103,6 +113,38 @@ ${resumeText}
   }
 }
 
+/**
+ * The deterministic email. This is the path taken when no API key is
+ * configured and when the model returns something unusable, so it has to
+ * respect the same rule as the model prompt: no invented overlap when the
+ * candidate and the founder share no background.
+ */
+export function buildFallbackEmail(
+  params: {
+    userName: string
+    userCompanies: string[]
+    sector: string
+    founderName: string
+    companyName: string
+    matchReasons: string[]
+  },
+  sharedBackground: boolean
+): { subject: string; body: string } {
+  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
+
+  if (!sharedBackground) {
+    return {
+      subject: `${params.companyName} | ${params.userName} interested in ${params.sector}`,
+      body: `Hi ${params.founderName},\n\nI have been following ${params.companyName}'s work in ${params.sector.toLowerCase()}, and the problem you are solving is one I would like to learn more about.\n\nI am a ${userContext} working in ${params.sector.toLowerCase()}, and I would love to hear how you got to this point. Would you be open to a 15-minute call?\n\nBest,\n${params.userName}`,
+    }
+  }
+
+  return {
+    subject: `${params.matchReasons[0] || 'Connection'} | ${params.userName} interested in ${params.companyName}`,
+    body: `Hi ${params.founderName},\n\nI noticed we both ${params.matchReasons[0]?.toLowerCase() || 'share a background'}. As a ${userContext} interested in ${params.sector}, I've been following ${params.companyName}'s work in ${params.sector.toLowerCase()}.\n\nWould you be open to a 15-min call to discuss your journey? I'd love to learn from your experience.\n\nBest,\n${params.userName}`,
+  }
+}
+
 export async function generateColdEmail(params: {
   userName: string
   userEducation: string[]
@@ -147,8 +189,13 @@ export async function generateColdEmail(params: {
     skills: params.userSkills.filter(s => params.founderSkills.includes(s)).slice(0, 3).join(', '),
   }
 
-  // If using default template, use AI generation with template as guide
+  // If using default template, use AI generation with template as guide.
+  // With no API key the tool stays usable: it falls back to the
+  // deterministic email instead of failing.
   if (template.id === 'cold-outreach-v1' || !params.templateId) {
+    if (!isAiConfigured()) {
+      return buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+    }
     return generateAIColdEmail(params)
   }
 
@@ -201,14 +248,27 @@ ${founderBackground}
 
 COMMONALITIES FOUND: ${params.matchReasons.join('; ')}
 
-Write a concise, personal cold email (max 120 words) that:
-1. Opens with the SPECIFIC commonality (first sentence must reference it)
+${
+  hasSharedBackground(params.matchReasons)
+    ? `Write a concise, personal cold email (max 120 words) that:
+1. Opens with the SPECIFIC shared commonality (the first sentence must reference it)
 2. Shows genuine interest in their company (mention something specific about the company)
 3. Has a clear, low-friction ask (15-min call / coffee chat)
 4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
 5. Signs with the user's name
 
-Subject line format: [Commonality] | ${params.userName} interested in ${params.companyName}
+Subject line format: [Commonality] | ${params.userName} interested in ${params.companyName}`
+    : `IMPORTANT: You have NO shared background with this founder. The list above contains only situational reasons (such as the company's city, sector or stage). You must NOT claim a shared college, employer, hometown or interest, and you must not use the word "both", "we both", or "we have both".
+
+Write a concise, personal cold email (max 120 words) that:
+1. Opens with a genuine, specific reason for writing to THIS founder - what they are building, what their company does, or why their work interests the sender
+2. Names the company and what it does in a way that shows real understanding
+3. Makes a clear, low-friction ask (a 15-minute chat about their journey)
+4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
+5. Signs with the user's name
+
+Subject line format: [Reason for writing] | ${params.userName} interested in ${params.companyName}`
+}
 
 Return ONLY valid JSON:
 {
@@ -229,10 +289,9 @@ Return ONLY valid JSON:
   try {
     return JSON.parse(content || '{}')
   } catch {
-    return {
-      subject: `${params.matchReasons[0] || 'Connection'} | ${params.userName} interested in ${params.companyName}`,
-      body: `Hi ${params.founderName},\n\nI noticed we both ${params.matchReasons[0]?.toLowerCase() || 'share a background'}. As a ${params.userCompanies[0]?.split(',')[0] || 'professional'} interested in ${params.sector}, I've been following ${params.companyName}'s work in ${params.sector.toLowerCase()}.\n\nWould you be open to a 15-min call to discuss your journey? I'd love to learn from your experience.\n\nBest,\n${params.userName}`,
-    }
+    // The deterministic fallback must respect the same rule: no invented
+    // overlap when there is no shared background.
+    return buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
   }
 }
 

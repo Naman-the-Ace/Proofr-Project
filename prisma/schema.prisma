@@ -23,6 +23,9 @@ model Startup {
   lastFundingDate   DateTime?
   description       String?
   tags              String[]
+  // Where this row's facts came from, and when they were last checked.
+  sourceUrl         String?
+  lastChecked       DateTime?
   founders          Founder[]
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -41,8 +44,16 @@ model Founder {
   linkedinUrl           String?
   twitterUrl            String?
   emailPattern          String?
+  // Only ever set when an individual mailbox was actually proven to exist.
   verifiedEmail         String?
+  // The domain publishes MX records, so an address at it can receive mail.
+  emailDeliverable      Boolean   @default(false)
+  // How the address was checked, so the evidence can be audited.
+  emailMethod           String?
   emailConfidence       Int?
+  // Where this founder's facts came from, and when they were last checked.
+  sourceUrl             String?
+  lastChecked           DateTime?
   education             String[]
   previousCompanies     String[]
   skills                String[]

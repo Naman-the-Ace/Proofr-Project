@@ -1,6 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { generateColdEmail } from '@/lib/groq'
+import { generateColdEmail, isAiConfigured } from '@/lib/groq'
 import { generateEmailSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
@@ -107,6 +107,10 @@ export async function POST(request: Request) {
       email,
       subject: email.subject,
       body: email.body,
+      aiGenerated: isAiConfigured(),
+      note: isAiConfigured()
+        ? null
+        : 'No AI key is configured, so this draft uses the deterministic template. Edit it before sending.',
     })
   } catch (error) {
     console.error('Email generation error:', error)

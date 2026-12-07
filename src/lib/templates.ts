@@ -26,6 +26,22 @@ Best,
 {{userName}}`,
   },
   {
+    id: 'company-interest',
+    name: 'Company Interest',
+    description: 'Opens with why the company is interesting, claims no shared background',
+    isDefault: false,
+    variables: ['userName', 'founderName', 'companyName', 'sector', 'userContext'],
+    subject: '{{companyName}} | {{userName}} interested in {{sector}}',
+    body: `Hi {{founderName}},
+
+I have been following {{companyName}}'s work in {{sector.toLowerCase()}}, and the problem you are solving is one I would like to learn more about.
+
+I am a {{userContext}} working in {{sector.toLowerCase()}}, and I would love to hear how you got to this point. Would you be open to a 15-minute call?
+
+Best,
+{{userName}}`,
+  },
+  {
     id: 'alumni-connection',
     name: 'Alumni Connection',
     description: 'Leads with shared college/university',

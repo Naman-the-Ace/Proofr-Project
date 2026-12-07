@@ -3,11 +3,54 @@ import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
-const DEMO_EMAIL = 'demo@proofr.local'
 const DEMO_NAME = 'Demo User'
+const DEMO_EMAIL_DOMAIN = 'proofr.local'
+const DEMO_TTL_HOURS = 24
+const DEMO_SESSION_HOURS = 24
 
 function demoModeEnabled(): boolean {
   return process.env.DEMO_MODE?.trim().toLowerCase() === 'true'
+}
+
+const DEMO_PROFILE = {
+  education: ['IIT Bombay'],
+  companies: ['Flipkart'],
+  skills: ['Payments', 'FinTech', 'SaaS', 'E-commerce'],
+  interests: ['Fintech', 'Startups', 'Consumer'],
+  hometown: 'Bengaluru, Karnataka',
+  highSchool: 'BITS Pilani',
+  activities: ['Chess', 'Debate'],
+  preferredSectors: ['Fintech', 'SaaS'],
+}
+
+/**
+ * Demo accounts are per visitor.
+ *
+ * A single shared demo user meant two reviewers could not use the tool at
+ * the same time, because signing in deleted every other visitor's session.
+ * Each visitor now gets their own throwaway account, and the accounts are
+ * swept once they go stale.
+ */
+async function sweepStaleDemoAccounts() {
+  try {
+    const cutoff = new Date(Date.now() - DEMO_TTL_HOURS * 60 * 60 * 1000)
+
+    const staleProfiles = await prisma.userProfile.findMany({
+      where: {
+        email: { endsWith: `@${DEMO_EMAIL_DOMAIN}` },
+        updatedAt: { lt: cutoff },
+      },
+      select: { userId: true },
+    })
+
+    if (staleProfiles.length === 0) return
+
+    await prisma.user.deleteMany({
+      where: { id: { in: staleProfiles.map(profile => profile.userId) } },
+    })
+  } catch (error) {
+    console.error('Demo sweep error:', error)
+  }
 }
 
 export async function POST(request: Request) {
@@ -17,57 +60,31 @@ export async function POST(request: Request) {
   }
 
   try {
-    const existing = await prisma.user.findUnique({
-      where: { email: DEMO_EMAIL },
-    })
+    await sweepStaleDemoAccounts()
 
-    const user = existing
-      ? await prisma.user.update({
-          where: { id: existing.id },
-          data: { name: DEMO_NAME },
-        })
-      : await prisma.user.create({
-          data: {
-            email: DEMO_EMAIL,
-            name: DEMO_NAME,
-          },
-        })
+    const suffix = randomBytes(8).toString('hex')
+    const email = `demo-${suffix}@${DEMO_EMAIL_DOMAIN}`
+
+    const user = await prisma.user.create({
+      data: {
+        email,
+        name: DEMO_NAME,
+      },
+    })
 
     // Give the demo account a profile that actually matches founders, so the
     // reviewer lands on a populated product rather than an empty state.
-    await prisma.userProfile.upsert({
-      where: { userId: user.id },
-      update: {
-        name: DEMO_NAME,
-        education: ['IIT Bombay'],
-        companies: ['Flipkart'],
-        skills: ['Payments', 'FinTech', 'SaaS', 'E-commerce'],
-        interests: ['Fintech', 'Startups', 'Consumer'],
-        hometown: 'Bengaluru, Karnataka',
-        highSchool: 'BITS Pilani',
-        activities: ['Chess', 'Debate'],
-        preferredSectors: ['Fintech', 'SaaS'],
-      },
-      create: {
+    await prisma.userProfile.create({
+      data: {
         userId: user.id,
-        email: DEMO_EMAIL,
+        email,
         name: DEMO_NAME,
-        education: ['IIT Bombay'],
-        companies: ['Flipkart'],
-        skills: ['Payments', 'FinTech', 'SaaS', 'E-commerce'],
-        interests: ['Fintech', 'Startups', 'Consumer'],
-        hometown: 'Bengaluru, Karnataka',
-        highSchool: 'BITS Pilani',
-        activities: ['Chess', 'Debate'],
-        preferredSectors: ['Fintech', 'SaaS'],
+        ...DEMO_PROFILE,
       },
     })
 
-    // One live demo session at a time.
-    await prisma.session.deleteMany({ where: { userId: user.id } })
-
     const sessionToken = randomBytes(32).toString('hex')
-    const expires = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7)
+    const expires = new Date(Date.now() + DEMO_SESSION_HOURS * 60 * 60 * 1000)
 
     await prisma.session.create({
       data: {

@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sendTestEmail } from '@/lib/email'
-import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
+import { composeFounderBodies } from '@/lib/outreach-body'
 import { sendToFounderSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
@@ -77,27 +77,18 @@ export async function POST(request: Request) {
 
     const isNewRecord = !existingEmail
 
-    const match = await prisma.match.findUnique({
-      where: {
-        userId_founderId: {
-          userId: session.user.id,
-          founderId,
-        },
-      },
-    })
-    const matchReasonsText = match?.reasons.join(', ') || 'N/A'
+    // A founder gets exactly what the candidate wrote. No product footer, no
+    // tracking pixel, and no match reasons - the reasons describe the
+    // candidate's own education, employers and location, so including them
+    // would hand a stranger a summary of the candidate's private profile.
+    const founderBodies = composeFounderBodies(body)
 
-    const trackedTextBody = addTrackingToEmailBody(
-      `${body}\n\n---\nSent via Proofr Cold Email Tool\nFounder: ${founder.fullName} (${founder.role} at ${founder.startup.name})\nMatch reasons: ${matchReasonsText}`,
-      outreachEmail.id
+    const result = await sendTestEmail(
+      recipient,
+      subject,
+      founderBodies.text,
+      founderBodies.html
     )
-
-    const trackedHtmlBody = addTrackingToEmailHtml(
-      `<html><body>${body.replace(/\n/g, '<br>')}<br><br>---<br>Sent via Proofr Cold Email Tool<br>Founder: ${founder.fullName} (${founder.role} at ${founder.startup.name})<br>Match reasons: ${matchReasonsText}</body></html>`,
-      outreachEmail.id
-    )
-
-    const result = await sendTestEmail(recipient, subject, trackedTextBody, trackedHtmlBody)
 
     if (!result.success) {
       if (isNewRecord) {
@@ -123,7 +114,7 @@ export async function POST(request: Request) {
       messageId: result.messageId,
       outreachEmailId: sent.id,
       recipient,
-      trackingEnabled: true,
+      trackingEnabled: false,
     })
   } catch (error) {
     console.error('Send email error:', error)

@@ -41,41 +41,28 @@ function loadEnv() {
   }
 }
 
-// Build a real, text-based PDF so the upload path is exercised with the same
-// kind of file a reviewer would drop in.
-function buildResumePdf(lines) {
-  const content = [
-    'BT',
-    '/F1 14 Tf',
-    '72 720 Td',
-    ...lines.map((line, index) => `${index === 0 ? '' : '0 -26 Td'}(${line.replace(/([()\\])/g, '\\$1')}) Tj`),
-    'ET',
-  ].join('\n')
-
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
-  ]
-
-  let pdf = '%PDF-1.4\n'
-  const offsets = []
-
-  objects.forEach((body, index) => {
-    offsets.push(Buffer.byteLength(pdf, 'latin1'))
-    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`
-  })
-
-  const xrefOffset = Buffer.byteLength(pdf, 'latin1')
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
-  offsets.forEach(offset => {
-    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`
-  })
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
-
-  return Buffer.from(pdf, 'latin1')
+// Build a real PDF through the browser's own print engine, so the upload is
+// exercised with the same kind of file a reviewer would drop in.
+async function buildResumePdf(browser) {
+  const page = await browser.newPage()
+  await page.setContent(`
+    <html><body style="font-family: Helvetica, Arial, sans-serif; font-size: 13px; padding: 40px;">
+      <h1 style="font-size: 22px; margin: 0 0 6px;">Aarav Sharma</h1>
+      <p style="margin: 0 0 16px; color: #444;">aarav.sharma@example.com &middot; Bengaluru, Karnataka</p>
+      <h2 style="font-size: 15px; margin: 16px 0 4px; border-bottom: 1px solid #ccc;">Education</h2>
+      <p style="margin: 0 0 10px;">Indian Institute of Technology Bombay (IIT Bombay) &mdash; B.Tech, Computer Science, 2021-2025</p>
+      <h2 style="font-size: 15px; margin: 16px 0 4px; border-bottom: 1px solid #ccc;">Experience</h2>
+      <p style="margin: 0 0 10px;">Flipkart &mdash; Software Development Intern, 2024</p>
+      <p style="margin: 0 0 10px;">Razorpay &mdash; Backend Engineering Intern, 2025</p>
+      <h2 style="font-size: 15px; margin: 16px 0 4px; border-bottom: 1px solid #ccc;">Skills</h2>
+      <p style="margin: 0 0 10px;">Java, Kafka, Python, React, SQL, Payments, Distributed Systems</p>
+      <h2 style="font-size: 15px; margin: 16px 0 4px; border-bottom: 1px solid #ccc;">Interests & Activities</h2>
+      <p style="margin: 0 0 10px;">Fintech, Startups, Consumer Internet, Chess, Debate Club</p>
+    </body></html>
+  `)
+  const buffer = await page.pdf({ format: 'A4', printBackground: true })
+  await page.close()
+  return buffer
 }
 
 async function cleanup() {
@@ -147,15 +134,8 @@ async function main() {
 
     if (!hasInput) throw new Error('no file input on the upload page')
 
-    const pdf = buildResumePdf([
-      'Aarav Sharma',
-      'Education: IIT Bombay',
-      'Companies: Flipkart Razorpay',
-      'Skills: Python Payments React SQL',
-      'Interests: Fintech Startups Consumer',
-      'Activities: Chess Debate',
-      'Hometown: Bengaluru, Karnataka',
-    ])
+    const pdf = await buildResumePdf(browser)
+    console.log(`  generated a ${Math.round(pdf.length / 1024)}KB PDF with the print engine`)
 
     await fileInput.setInputFiles({
       name: 'aarav-sharma-resume.pdf',

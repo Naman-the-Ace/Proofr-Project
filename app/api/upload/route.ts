@@ -52,8 +52,23 @@ export async function POST(request: Request) {
       )
     }
 
-    const pdfData = await pdfParse(buffer)
-    const text = pdfData.text
+    let text = ''
+    try {
+      const pdfData = await pdfParse(buffer)
+      text = pdfData.text || ''
+    } catch (parseError) {
+      // A malformed or unusual PDF is the user's file, not a server fault.
+      // Answering 500 would make the browser console look broken; a clear
+      // 422 tells them what to do instead.
+      console.error('PDF parse failed:', parseError)
+      return Response.json(
+        {
+          message:
+            'We could not read that PDF. It may be corrupted, password protected, or an image-only scan. Please try a different file, or fill in your details manually.',
+        },
+        { status: 422 }
+      )
+    }
 
     if (!text || text.trim().length < 40) {
       return Response.json(

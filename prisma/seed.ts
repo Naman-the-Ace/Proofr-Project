@@ -25,6 +25,8 @@ interface StartupCSV {
   founder_skills: string
   founder_interests: string
   founder_hometown: string
+  source_url: string
+  last_checked: string
 }
 
 function parseCSV(csv: string): StartupCSV[] {
@@ -110,6 +112,8 @@ async function main() {
           lastFundingDate: s.last_funding_date ? new Date(s.last_funding_date) : null,
           description: s.description,
           tags: [s.sector, s.sub_sector, s.stage].filter(Boolean),
+          sourceUrl: s.source_url || null,
+          lastChecked: s.last_checked ? new Date(s.last_checked) : null,
         },
         create: {
           name: s.name,
@@ -125,6 +129,8 @@ async function main() {
           lastFundingDate: s.last_funding_date ? new Date(s.last_funding_date) : null,
           description: s.description,
           tags: [s.sector, s.sub_sector, s.stage].filter(Boolean),
+          sourceUrl: s.source_url || null,
+          lastChecked: s.last_checked ? new Date(s.last_checked) : null,
         },
       })
       
@@ -140,6 +146,10 @@ async function main() {
           emailPattern: s.founder_email_pattern || null,
           verifiedEmail: null,
           emailConfidence: null,
+          emailDeliverable: false,
+          emailMethod: 'pattern',
+          sourceUrl: s.founder_linkedin || s.source_url || null,
+          lastChecked: s.last_checked ? new Date(s.last_checked) : null,
           education: parseArray(s.founder_education),
           previousCompanies: parseArray(s.founder_previous_companies),
           skills: parseArray(s.founder_skills),
@@ -155,6 +165,10 @@ async function main() {
           emailPattern: s.founder_email_pattern || null,
           verifiedEmail: null,
           emailConfidence: null,
+          emailDeliverable: false,
+          emailMethod: 'pattern',
+          sourceUrl: s.founder_linkedin || s.source_url || null,
+          lastChecked: s.last_checked ? new Date(s.last_checked) : null,
           education: parseArray(s.founder_education),
           previousCompanies: parseArray(s.founder_previous_companies),
           skills: parseArray(s.founder_skills),

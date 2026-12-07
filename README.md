@@ -8,7 +8,7 @@ A cold-emailing tool for Indian startup job seekers. Find relevant founders, gen
 ## 🎯 Features
 
 - **Resume Upload & AI Fact Extraction** - Upload PDF resume, extract education, companies, skills, interests using Groq (Qwen3.8-27B)
-- **Founder Matching** - Ranked list of 50 curated Indian startup founders matched by shared college, company, location, skills, interests
+- **Founder Matching** - Ranked list of 71 curated Indian startup founders matched by shared college, company, location, skills, interests
 - **Personalized Email Generation** - AI writes cold emails opening with specific commonalities
 - **Email Review & Test Send** - Split-view editor, regenerate option, send test emails to yourself
 - **Outreach Tracking** - Kanban board: Draft → Sent → Opened → Replied → Meeting Booked
@@ -209,7 +209,7 @@ Proofr-Project/
 │   ├── schema.prisma        # Database schema (9 models)
 │   └── seed.ts              # Idempotent seed from scripts/startups.csv
 ├── scripts/
-│   ├── startups.csv         # Startup data source (50 startups)
+│   ├── startups.csv         # Startup data source (71 startups)
 │   ├── verify-emails.ts     # MX + SMTP + catch-all verification
 │   ├── e2e-smoke.js         # Live API smoke test (npm run smoke)
 │   ├── browser-smoke.js     # Live browser smoke test (npm run smoke:browser)
@@ -349,15 +349,15 @@ This project was built for the **Proofr Full-Stack Tech Internship Assignment** 
 - [x] GitHub repo with README
 - [x] Methodology Doc (9 required sections, in `docs/METHODOLOGY.md`)
 - [x] Database Note (in `docs/DATABASE_NOTE.md`)
-- [x] Database: 50 startups, 50 founders, 16 sectors, 9 cities, 8 states
+- [x] Database: 71 startups, 71 founders, 18 sectors, 11 cities, 9 states
 - [x] Email finding: pattern + MX + SMTP RCPT TO + catch-all detection, with confidence scores
-- [x] No API keys in repo (verified by secret scan)
+- [x] No API keys in the repository — a secret scan runs on every push in CI, and `.env*` is gitignored. (An earlier commit did contain live credentials in `VERCEL_DEPLOYMENT.md`; they were removed and rotated, and the scan above is the guard that stops it happening again.)
 
 ## 🏆 Key Differentiators
 
 1. **India-First** - Only tool focused on Indian startup ecosystem
 2. **Frugal Engineering** - $0 running cost on free tiers
-3. **Quality Over Quantity** - 50 hand-curated, MX-checked startups vs scraped thousands
+3. **Quality Over Quantity** - 71 hand-curated, MX-checked startups vs scraped thousands
 4. **Honest Verification** - catch-all domains detected and reflected in the confidence score
 5. **Transparent Matching** - Shows exact commonalities, not just a number
 6. **Founder-Centric** - Built for job seekers targeting founders

@@ -1,4 +1,4 @@
-import { calculateMatches } from '../matching'
+import { calculateMatches, isEarlyStage } from '../matching'
 
 // Mock data types
 interface MockUserProfile {
@@ -181,7 +181,7 @@ describe('Matching Algorithm', () => {
       expect(matches[2].rank).toBe(3)
     })
 
-    it('should return no matches when there are no commonalities', () => {
+    it('never returns an empty list for a profile with no commonalities', () => {
       const user = createMockUser({
         education: [],
         companies: [],
@@ -194,7 +194,11 @@ describe('Matching Algorithm', () => {
 
       const matches = calculateMatches(user as any, [founder as any])
 
-      expect(matches).toHaveLength(0)
+      // An empty list is a dead end for the user, so the founder is returned
+      // with a company-level reason instead of being dropped.
+      expect(matches.length).toBeGreaterThan(0)
+      expect(matches[0].tier).toBe(2)
+      expect(matches[0].reasons.join(' ')).not.toMatch(/Same college|Worked at|Same state/)
     })
 
     it('should normalize college names (IIT variants)', () => {
@@ -215,11 +219,11 @@ describe('Matching Algorithm', () => {
       expect(matches[0].reasons.some(r => r.includes('Worked at') && r.includes('google'))).toBe(true)
     })
 
-    it('should filter out zero-score matches', () => {
+    it('never returns an empty list for a profile that shares nothing', () => {
       const user = createMockUser({
-        education: ['IIT Bombay'],
-        companies: ['Google'],
-        hometown: 'Mumbai, Maharashtra',
+        education: ['LNMIIT'],
+        companies: [],
+        hometown: 'Ahmedabad, Gujarat',
       })
       const noMatchFounder = createMockFounder({
         id: 'no-match',
@@ -233,7 +237,38 @@ describe('Matching Algorithm', () => {
 
       const matches = calculateMatches(user as any, [noMatchFounder as any])
 
-      expect(matches).toHaveLength(0)
+      // A candidate who shares nothing with anyone still gets a usable list,
+      // ranked by adjacent relevance rather than dropped entirely.
+      expect(matches.length).toBeGreaterThan(0)
+      expect(matches[0].tier).toBe(2)
+      expect(matches[0].reasons.join(' ')).not.toMatch(/Same college|Worked at/)
+    })
+
+    it('does not let adjacent relevance outrank a shared background', () => {
+      const user = createMockUser({
+        education: ['IIT Bombay'],
+        companies: ['Google'],
+        hometown: 'Mumbai, Maharashtra',
+      })
+      const shared = createMockFounder({
+        id: 'shared',
+        education: ['IIT Bombay'],
+        previousCompanies: ['Google'],
+      })
+      const adjacent = createMockFounder({
+        id: 'adjacent',
+        id2: undefined,
+        education: ['Stanford'],
+        previousCompanies: ['Facebook'],
+        hometown: 'San Francisco, CA',
+        skills: ['Kotlin'],
+        interests: [],
+      } as any)
+
+      const matches = calculateMatches(user as any, [shared as any, adjacent as any])
+
+      expect(matches[0].founderId).toBe('shared')
+      expect(matches[0].tier).toBe(1)
     })
   })
 
@@ -300,6 +335,28 @@ describe('Matching Algorithm', () => {
       const companyReason = matches[0].reasons.find(r => r.startsWith('Worked at:'))
       expect(companyReason).toBeDefined()
       expect(companyReason?.toLowerCase()).toContain('microsoft')
+    })
+  })
+
+  describe('isEarlyStage', () => {
+    it('recognises the early-stage labels the dataset uses', () => {
+      expect(isEarlyStage('Bootstrapped')).toBe(true)
+      expect(isEarlyStage('Seed')).toBe(true)
+      expect(isEarlyStage('Series A')).toBe(true)
+      expect(isEarlyStage('pre-seed')).toBe(true)
+    })
+
+    it('does not treat a late-stage company as early stage', () => {
+      expect(isEarlyStage('Series B')).toBe(false)
+      expect(isEarlyStage('Series C')).toBe(false)
+      expect(isEarlyStage('Series D')).toBe(false)
+      expect(isEarlyStage('Unicorn')).toBe(false)
+    })
+
+    it('handles a missing stage', () => {
+      expect(isEarlyStage(null)).toBe(false)
+      expect(isEarlyStage(undefined)).toBe(false)
+      expect(isEarlyStage('')).toBe(false)
     })
   })
 })
