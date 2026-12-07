@@ -44,14 +44,29 @@ async function api(pathname, options = {}) {
     `__Secure-authjs.session-token=${SESSION_TOKEN}`,
   ].join('; ')
 
-  const response = await fetch(BASE_URL + pathname, {
-    ...options,
-    headers: {
-      Cookie: cookie,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-  })
+  // A dropped TLS connection is not a product failure, so retry it before
+  // letting it fail the suite.
+  let response
+  let lastError
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      response = await fetch(BASE_URL + pathname, {
+        ...options,
+        headers: {
+          Cookie: cookie,
+          'Content-Type': 'application/json',
+          ...(options.headers || {}),
+        },
+      })
+      lastError = undefined
+      break
+    } catch (error) {
+      lastError = error
+      await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)))
+    }
+  }
+
+  if (!response) throw lastError
 
   const text = await response.text()
   let body

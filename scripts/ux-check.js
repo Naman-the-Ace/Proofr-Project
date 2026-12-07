@@ -92,6 +92,15 @@ async function main() {
       consoleErrors = []
       pageErrors = []
       const response = await page.goto(BASE_URL + route, { waitUntil: 'networkidle', timeout: 60_000 })
+
+      // The dashboard resolves the session on the client, so a cold deployment
+      // can still be rendering the loading state when the network goes quiet.
+      await page
+        .locator(`text=${expected}`)
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 })
+        .catch(() => {})
+
       const bodyText = await page.locator('body').innerText().catch(() => '')
       const boundary = bodyText.includes('Something went wrong')
       const missing = !bodyText.includes(expected)
