@@ -118,12 +118,16 @@ async function main() {
     }
 
     // 6. A founder profile opens from a card.
-    const firstCard = page.locator('a[href^="/profile/"]').first()
     await page.goto(BASE_URL + '/matches', { waitUntil: 'networkidle', timeout: 60_000 })
-    if ((await firstCard.count()) > 0) {
+    const profileCards = page.locator('a[href^="/profile/"]')
+    await profileCards.first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+
+    if ((await profileCards.count()) > 0) {
       consoleErrors = []
       pageErrors = []
-      await firstCard.click()
+      await profileCards.first().scrollIntoViewIfNeeded()
+      await profileCards.first().click()
+      await page.waitForURL(/\/profile\//, { timeout: 30_000 }).catch(() => {})
       await page.waitForLoadState('networkidle', { timeout: 60_000 })
       await page.waitForTimeout(1200)
       const profileText = await page.locator('body').innerText()
