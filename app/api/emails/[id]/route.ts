@@ -1,5 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { emailUpdateSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,12 @@ export async function PATCH(
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
     }
 
-    const { subject, body, status } = await request.json()
+    const parsed = parseBody(emailUpdateSchema, await request.json())
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message }, { status: 400 })
+    }
+
+    const { subject, body, status } = parsed.data
 
     const email = await prisma.outreachEmail.findUnique({
       where: { id: params.id },

@@ -78,14 +78,17 @@ jest.mock('@/lib/onboarding', () => ({
   useOnboardingStore: jest.fn(() => ({
     step: 1,
     completedSteps: [],
+    hasHydrated: true,
     setStep: jest.fn(),
     setResumeText: jest.fn(),
     setExtractedFacts: jest.fn(),
     setAdditionalDetails: jest.fn(),
     markStepComplete: jest.fn(),
+    setHasHydrated: jest.fn(),
     reset: jest.fn(),
   })),
   getOnboardingProgress: jest.fn(() => 0),
+  ONBOARDING_FORM_STEPS: 3,
   ONBOARDING_STEPS: [
     { id: 1, title: 'Upload Resume', href: '/dashboard/onboarding/upload', description: '' },
     { id: 2, title: 'Review Facts', href: '/dashboard/onboarding/extract', description: '' },

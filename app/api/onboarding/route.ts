@@ -1,5 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { onboardingSchema, parseBody } from '@/lib/validation'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -23,7 +24,12 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
     }
 
-    const data = await request.json()
+    const parsed = parseBody(onboardingSchema, await request.json())
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message }, { status: 400 })
+    }
+
+    const data = parsed.data
 
     // Only overwrite a field when the client actually sent a meaningful value.
     // An empty array must never wipe facts that were extracted from the resume.

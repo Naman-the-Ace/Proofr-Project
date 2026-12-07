@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { generateColdEmail } from '@/lib/groq'
+import { generateEmailSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,11 +12,12 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
     }
 
-    const { founderId, userFacts } = await request.json()
-
-    if (!founderId || !userFacts) {
-      return Response.json({ message: 'Missing required fields' }, { status: 400 })
+    const parsed = parseBody(generateEmailSchema, await request.json())
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message }, { status: 400 })
     }
+
+    const { founderId, userFacts } = parsed.data
 
     const [founder, userProfile] = await Promise.all([
       prisma.founder.findUnique({
@@ -41,14 +43,23 @@ export async function POST(request: Request) {
       },
     })
 
+    const facts = userFacts || {
+      education: [],
+      companies: [],
+      skills: [],
+      interests: [],
+      hometown: '',
+      activities: [],
+    }
+
     const email = await generateColdEmail({
       userName: userProfile.name || 'User',
-      userEducation: userFacts.education || [],
-      userCompanies: userFacts.companies || [],
-      userSkills: userFacts.skills || [],
-      userInterests: userFacts.interests || [],
-      userHometown: userFacts.hometown || '',
-      userActivities: userFacts.activities || [],
+      userEducation: facts.education || [],
+      userCompanies: facts.companies || [],
+      userSkills: facts.skills || [],
+      userInterests: facts.interests || [],
+      userHometown: facts.hometown || '',
+      userActivities: facts.activities || [],
       founderName: founder.fullName,
       founderRole: founder.role,
       companyName: founder.startup.name,

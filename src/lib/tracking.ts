@@ -1,13 +1,24 @@
 import { prisma } from '@/lib/prisma'
 
-export function generateTrackingPixelUrl(emailId: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim()
+export function resolveTrackingBaseUrl(
+  appUrl: string | undefined,
+  nodeEnv: string | undefined
+): string {
+  const baseUrl = appUrl?.trim()
   if (!baseUrl) {
     throw new Error('NEXT_PUBLIC_APP_URL is not set; tracking pixels would point at the wrong host')
   }
-  if (process.env.NODE_ENV === 'production' && baseUrl.startsWith('http://localhost')) {
+  if (nodeEnv === 'production' && baseUrl.startsWith('http://localhost')) {
     throw new Error('NEXT_PUBLIC_APP_URL must be the public https URL in production')
   }
+  return baseUrl
+}
+
+export function generateTrackingPixelUrl(emailId: string): string {
+  const baseUrl = resolveTrackingBaseUrl(
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.NODE_ENV
+  )
   return `${baseUrl}/api/track/open/${emailId}`
 }
 

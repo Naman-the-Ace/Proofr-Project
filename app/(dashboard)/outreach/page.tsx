@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Mail, Users, MoreHorizontal, Download, FileSpreadsheet } from 'lucide-react';
+import { Mail, Users, MoreHorizontal, Download, FileSpreadsheet, Send, FlaskConical } from 'lucide-react';
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/use-toast'
 import { formatDate } from '@/lib/utils'
@@ -26,6 +26,7 @@ interface OutreachEmail {
   openedAt: string | null
   repliedAt: string | null
   meetingBookedAt: string | null
+  isTest: boolean
   createdAt: string
   updatedAt: string
   founder: {
@@ -54,6 +55,9 @@ export default function OutreachPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban')
   const [isExporting, setIsExporting] = useState(false)
+  const [showTestSends, setShowTestSends] = useState(true)
+  const [canSendToFounder, setCanSendToFounder] = useState(false)
+  const [sendingId, setSendingId] = useState<string | null>(null)
 
   useEffect(() => {
     loadEmails()
@@ -65,10 +69,43 @@ export default function OutreachPage() {
       if (!response.ok) throw new Error('Failed to load emails')
       const data = await response.json()
       setEmails(data.emails || [])
+      setCanSendToFounder(Boolean(data.canSendToFounder))
     } catch {
       toast({ title: 'Error', description: 'Failed to load outreach', variant: 'destructive' })
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const sendToFounder = async (email: OutreachEmail) => {
+    setSendingId(email.id)
+    try {
+      const response = await fetch('/api/emails/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          founderId: email.founderId,
+          subject: email.subject,
+          body: email.body,
+          confirm: true,
+        }),
+      })
+
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.message || 'Failed to send')
+
+      setEmails(prev => prev.map(e =>
+        e.id === email.id ? { ...e, status: 'SENT', sentAt: new Date().toISOString(), isTest: false } : e
+      ))
+      toast({ title: 'Sent to founder', description: `Delivered to ${payload.recipient}` })
+    } catch (error) {
+      toast({
+        title: 'Send failed',
+        description: error instanceof Error ? error.message : 'Failed to send email',
+        variant: 'destructive',
+      })
+    } finally {
+      setSendingId(null)
     }
   }
 
@@ -125,8 +162,10 @@ export default function OutreachPage() {
     return colors[status] || 'bg-gray-100 text-gray-700'
   }
 
+  const visibleEmails = showTestSends ? emails : emails.filter(e => !e.isTest)
+
   const groupedEmails = statuses.reduce((acc, status) => {
-    acc[status] = emails.filter(e => e.status === status)
+    acc[status] = visibleEmails.filter(e => e.status === status)
     return acc
   }, {} as Record<string, OutreachEmail[]>)
 
@@ -134,10 +173,21 @@ export default function OutreachPage() {
     <div className="max-w-6xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Outreach Tracker</h1>
-          <p className="text-muted-foreground mt-1">{emails.length} total emails</p>
-        </div>
-        <div className="flex items-center gap-2">
+            <h1 className="text-3xl font-bold tracking-tight">Outreach Tracker</h1>
+            <p className="text-muted-foreground mt-1">{visibleEmails.length} total emails</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {emails.some(e => e.isTest) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowTestSends(prev => !prev)}
+                aria-pressed={showTestSends}
+              >
+                <FlaskConical className="mr-2 h-4 w-4" />
+                {showTestSends ? 'Hide test sends' : 'Show test sends'}
+              </Button>
+            )}
           <Button variant="outline" size="sm" onClick={() => setViewMode('kanban')} className={viewMode === 'kanban' ? 'bg-primary text-primary-foreground' : ''}>
             <Users className="mr-2 h-4 w-4" /> Kanban
           </Button>
@@ -207,6 +257,9 @@ export default function OutreachPage() {
                       email={email}
                       onStatusChange={updateStatus}
                       getStatusColor={getStatusColor}
+                      canSendToFounder={canSendToFounder}
+                      isSending={sendingId === email.id}
+                      onSendToFounder={sendToFounder}
                     />
                   ))
                 )}
@@ -253,7 +306,7 @@ export default function OutreachPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {emails.map((email) => (
+                  {visibleEmails.map((email) => (
                     <tr key={email.id} className="border-b last:border-0">
                       <td className="py-4 pr-4">
                         <div className="flex items-center gap-3">
@@ -274,9 +327,17 @@ export default function OutreachPage() {
                       </td>
                       <td className="py-4 pr-4 max-w-xs truncate">{email.subject}</td>
                       <td className="py-4 pr-4">
-                        <Badge className={cn('text-xs', getStatusColor(email.status))}>
-                          {email.status}
-                        </Badge>
+                        <div className="flex items-center gap-1.5">
+                          <Badge className={cn('text-xs', getStatusColor(email.status))}>
+                            {email.status}
+                          </Badge>
+                          {email.isTest && (
+                            <Badge variant="outline" className="text-xs gap-1 border-dashed">
+                              <FlaskConical className="h-3 w-3" aria-hidden="true" />
+                              Test
+                            </Badge>
+                          )}
+                        </div>
                       </td>
                       <td className="py-4 pr-4 text-sm text-muted-foreground">
                         {email.sentAt ? formatDate(email.sentAt) : '—'}
@@ -320,10 +381,16 @@ function OutreachCard({
   email,
   onStatusChange,
   getStatusColor,
+  canSendToFounder,
+  isSending,
+  onSendToFounder,
 }: {
   email: OutreachEmail
   onStatusChange: (id: string, status: OutreachEmail['status']) => void
   getStatusColor: (status: string) => string
+  canSendToFounder: boolean
+  isSending: boolean
+  onSendToFounder: (email: OutreachEmail) => void
 }) {
   return (
     <div className="p-3 bg-muted/30 rounded-lg border hover:bg-muted/50 transition-colors">
@@ -337,11 +404,30 @@ function OutreachCard({
             <p className="text-xs text-muted-foreground truncate">{email.founder.startup.name}</p>
           </div>
         </div>
-        <Badge className={cn('text-xs shrink-0', getStatusColor(email.status))}>
-          {email.status}
-        </Badge>
+        <div className="flex items-center gap-1 shrink-0">
+          {email.isTest && (
+            <Badge variant="outline" className="text-xs gap-1 border-dashed">
+              <FlaskConical className="h-3 w-3" aria-hidden="true" />
+              Test
+            </Badge>
+          )}
+          <Badge className={cn('text-xs shrink-0', getStatusColor(email.status))}>
+            {email.status}
+          </Badge>
+        </div>
       </div>
       <p className="text-sm truncate text-muted-foreground mb-2">{email.subject}</p>
+      {canSendToFounder && email.status !== 'SENT' && email.status !== 'OPENED' && (
+        <Button
+          size="sm"
+          className="w-full mb-2"
+          onClick={() => onSendToFounder(email)}
+          disabled={isSending}
+        >
+          <Send className="mr-2 h-3 w-3" />
+          {isSending ? 'Sending...' : 'Send to founder'}
+        </Button>
+      )}
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>{email.sentAt ? formatDate(email.sentAt) : 'Draft'}</span>
         <select

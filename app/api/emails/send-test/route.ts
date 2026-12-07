@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sendTestEmail, resolveTestRecipient } from '@/lib/email'
 import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
+import { emailContentSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,11 +13,12 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
     }
 
-    const { founderId, subject, body } = await request.json()
-
-    if (!founderId || !subject || !body) {
-      return Response.json({ message: 'Missing required fields' }, { status: 400 })
+    const parsed = parseBody(emailContentSchema, await request.json())
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message }, { status: 400 })
     }
+
+    const { founderId, subject, body } = parsed.data
 
     const founder = await prisma.founder.findUnique({
       where: { id: founderId },

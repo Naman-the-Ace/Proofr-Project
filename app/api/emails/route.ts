@@ -29,7 +29,13 @@ export async function GET() {
     })
     const reasonsByFounder = new Map(matches.map(m => [m.founderId, m.reasons]))
 
+    // The Resend sandbox domain can only deliver to the account owner, so a
+    // real founder send is only possible once a custom domain is verified.
+    const resendFrom = process.env.RESEND_FROM?.trim() || ''
+    const canSendToFounder = Boolean(resendFrom) && !resendFrom.includes('@resend.dev')
+
     return Response.json(jsonSafe({
+      canSendToFounder,
       emails: emails.map(email => ({
         ...email,
         matchReasons: reasonsByFounder.get(email.founderId) ?? [],

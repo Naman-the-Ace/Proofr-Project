@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sendTestEmail } from '@/lib/email'
 import { addTrackingToEmailBody, addTrackingToEmailHtml } from '@/lib/tracking'
+import { sendToFounderSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,18 +20,12 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
     }
 
-    const { founderId, subject, body, confirm } = await request.json()
-
-    if (!founderId || !subject || !body) {
-      return Response.json({ message: 'Missing required fields' }, { status: 400 })
+    const parsed = parseBody(sendToFounderSchema, await request.json())
+    if (!parsed.ok) {
+      return Response.json({ message: parsed.message }, { status: 400 })
     }
 
-    if (confirm !== true) {
-      return Response.json(
-        { message: 'Sending to a founder requires an explicit confirmation.' },
-        { status: 400 }
-      )
-    }
+    const { founderId, subject, body } = parsed.data
 
     if (!sendingDomainIsReady()) {
       return Response.json(

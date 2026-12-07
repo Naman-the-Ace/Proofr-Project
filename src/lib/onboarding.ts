@@ -26,11 +26,13 @@ export interface OnboardingState {
   extractedFacts: ExtractedFacts | null
   additionalDetails: AdditionalDetails | null
   completedSteps: number[]
+  hasHydrated: boolean
   setStep: (step: number) => void
   setResumeText: (text: string) => void
   setExtractedFacts: (facts: ExtractedFacts) => void
   setAdditionalDetails: (details: AdditionalDetails) => void
   markStepComplete: (step: number) => void
+  setHasHydrated: (hydrated: boolean) => void
   reset: () => void
 }
 
@@ -40,6 +42,7 @@ const initialState = {
   extractedFacts: null,
   additionalDetails: null,
   completedSteps: [],
+  hasHydrated: false,
 }
 
 export const useOnboardingStore = create<OnboardingState>()(
@@ -54,6 +57,7 @@ export const useOnboardingStore = create<OnboardingState>()(
         set((state) => ({
           completedSteps: [...new Set([...state.completedSteps, step])],
         })),
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       reset: () => set(initialState),
     }),
     {
@@ -65,13 +69,20 @@ export const useOnboardingStore = create<OnboardingState>()(
         additionalDetails: state.additionalDetails,
         completedSteps: state.completedSteps,
       }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true)
+      },
     }
   )
 )
 
+export const ONBOARDING_FORM_STEPS = 3
+
 export function getOnboardingProgress(completedSteps: number[]): number {
-  const totalSteps = 4
-  return Math.round((completedSteps.length / totalSteps) * 100)
+  // The fourth step is the outcome (the matches list), not a form to fill in,
+  // so completing the three form steps is 100%.
+  const completed = completedSteps.filter(step => step <= ONBOARDING_FORM_STEPS).length
+  return Math.min(100, Math.round((completed / ONBOARDING_FORM_STEPS) * 100))
 }
 
 export interface OnboardingStep {

@@ -1,5 +1,6 @@
 'use client'
 
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
@@ -12,23 +13,81 @@ import { useOnboardingStore, ONBOARDING_STEPS, getOnboardingProgress } from '@/l
 
 export default function OnboardingPage() {
   const { data: session } = useSession()
-  const { step, completedSteps } = useOnboardingStore()
+  const { step, completedSteps, hasHydrated } = useOnboardingStore()
+  const [hasProfile, setHasProfile] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/profile')
+      .then(response => {
+        if (!cancelled) setHasProfile(response.ok)
+      })
+      .catch(() => {
+        if (!cancelled) setHasProfile(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (!session) return null
 
+  // Wait for the persisted store to rehydrate so the progress bar does not
+  // flip from a server-rendered 0% to a client-side value.
+  if (!hasHydrated) {
+    return (
+      <div className="max-w-4xl mx-auto">
+        <Card>
+          <CardContent className="py-12 text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
+            <p className="mt-4 text-muted-foreground">Loading your setup progress...</p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   const progress = getOnboardingProgress(completedSteps)
   const currentStepIndex = step - 1
+  const isComplete = hasProfile === true
 
   return (
     <div className="max-w-4xl mx-auto">
       <div className="mb-8">
         <div className="flex items-center justify-between mb-2">
           <h1 className="text-3xl font-bold tracking-tight">Complete Your Profile</h1>
-          <Badge variant="secondary">{progress}% Complete</Badge>
+          <Badge variant="secondary">{isComplete ? '100% Complete' : `${progress}% Complete`}</Badge>
         </div>
-        <Progress value={progress} className="h-2 mb-4" />
-        <p className="text-muted-foreground">Step {step} of 4</p>
+        <Progress value={isComplete ? 100 : progress} className="h-2 mb-4" />
+        <p className="text-muted-foreground">
+          {isComplete ? 'Your profile is ready' : `Step ${step} of 4`}
+        </p>
       </div>
+
+      {isComplete && (
+        <Card className="mb-8 border-green-200 bg-green-50">
+          <CardContent className="pt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-green-900">Your profile is ready</h2>
+              <p className="text-sm text-green-800 mt-1">
+                We have scored you against every founder in the directory. You can update your
+                details at any time.
+              </p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button asChild>
+                <Link href="/matches">
+                  View your matches
+                  <ChevronRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/onboarding/details">Update details</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Progress Indicator */}
       <div className="mb-8">
