@@ -85,10 +85,17 @@ It needs `DATABASE_URL` and, for the SMTP stage, `SMTP_USER` / `SMTP_PASS`.
 ### Smoke testing a deployment
 
 ```bash
-npm run smoke
+npm run smoke          # API level
+npm run smoke:browser  # browser level
 ```
 
 `npm run smoke` drives the live deployment end to end with a real database session: it creates a throwaway user, walks the profile → onboarding → matches → founder → email generation → drafts → test send path, asserts on response bodies rather than status codes alone, and deletes every record it created. It is the check that catches the bugs unit tests cannot — a foreign key that the database rejects, a model the provider has retired, a transport that works locally but is blocked from the deployment's IP range. Point it somewhere else with `SMOKE_BASE_URL`.
+
+`npm run smoke:browser` covers the surface the API suite cannot see. It signs a real browser in with a database session, visits every route and fails on any console error, uncaught exception or error boundary. It also asserts that `/matches` actually lists founder cards, that the sector filter is populated from the catalogue and that the `/emails` tabs render panels. It uses `playwright-core` with the Edge or Chrome already installed on the machine, so there is no browser download.
+
+Both suites have 14 checks and both pass against the live URL.
+
+> Why two suites: an earlier version of this project had a fully green API suite and two pages that crashed on load for every human who visited them. API checks never render a page. If you change this app, run both.
 
 ### Environment Variables
 
@@ -130,6 +137,20 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 > `TEST_RECIPIENT_EMAIL` is only consulted when the `from` address is a Resend sandbox domain (`@resend.dev`). Resend restricts sandbox sends to the account owner's own address, so the override routes test sends there. With a verified sending domain the signed-in user's own address is used, and the variable is ignored.
 >
 > **`NEXTAUTH_URL` must be the deployed origin in production.** Auth.js builds the GitHub authorization request from it, so if it still says `http://localhost:3000` the OAuth callback is sent to the user's own machine and sign-in silently fails. Set it to your live URL, and set the GitHub OAuth app's callback URL to `<NEXTAUTH_URL>/api/auth/callback/github`. `npm run smoke` asserts this, so the mistake cannot come back unnoticed.
+>
+> **`NEXT_PUBLIC_APP_URL` must be the public https URL in production.** It is used to build open-tracking pixels, and the app now refuses to build one against `localhost` rather than sending the pixel to the reviewer's own machine.
+
+### Sending to a founder
+
+`POST /api/emails/send` can send to the founder's known address, but Resend's sandbox domain (`onboarding@resend.dev`) may only deliver to the account owner's own inbox, so the endpoint returns `503 SENDING_DOMAIN_NOT_VERIFIED` until a real domain is configured. The UI reads a `canSendToFounder` flag from the API and hides the button rather than offering one that cannot work.
+
+To enable it:
+
+1. Add a domain in the Resend dashboard and publish its SPF and DKIM records at the registrar.
+2. Set `RESEND_FROM="Proofr <hello@yourdomain.com>"`.
+3. Replace the send-only API key with one that has domain access.
+
+No application code changes are needed.
 
 ## 📁 Project Structure
 
@@ -160,7 +181,9 @@ Proofr-Project/
 │   └── seed.ts              # Idempotent seed from scripts/startups.csv
 ├── scripts/
 │   ├── startups.csv         # Startup data source (50 startups)
-│   └── verify-emails.ts     # MX + SMTP + catch-all verification
+│   ├── verify-emails.ts     # MX + SMTP + catch-all verification
+│   ├── e2e-smoke.js         # Live API smoke test (npm run smoke)
+│   └── browser-smoke.js     # Live browser smoke test (npm run smoke:browser)
 ├── public/
 ├── src/
 │   ├── components/
@@ -177,7 +200,8 @@ Proofr-Project/
 │   │   ├── tracking.ts      # Open tracking
 │   │   ├── export.ts        # CSV/JSON export
 │   │   ├── json.ts          # BigInt-safe JSON boundary
-│   │   ├── pdf-client.ts    # Client-side PDF encoding
+│   │   ├── validation.ts    # zod request schemas
+│   │   ├── pdf-client.ts    # Client-side PDF validation
 │   │   └── utils.ts         # Helpers
 │   ├── hooks/
 │   └── types/

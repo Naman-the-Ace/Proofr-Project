@@ -190,6 +190,12 @@ A founder is only returned when the total is greater than zero — a founder wit
 
 Matches are sorted by score descending and assigned a dense rank (1, 2, 3…). The rank is persisted on the `Match` record so the ordering is stable across page loads, and the matches page supports filtering by sector, location and minimum score. Matches are computed once per founder per user and stored, so revisiting the page does not re-run the LLM or re-score the database.
 
+Two details here were wrong in the first version and are worth stating because both were silent. The first implementation **paginated the founders before scoring them**, so only the first 20 founders in the table were ever scored and the result set could never exceed 20 of the 50 founders — 30 were permanently invisible, and `total` and `hasMore` were computed from that truncated set so the UI happily reported "16 matches" as if it were the whole catalogue. Scoring now runs across every founder first, then the persisted matches are filtered and paginated. The second was that the rank was assigned inside each batch and existing rows were never updated, so editing your profile left every score and rank stale. Scores and ranks are now recomputed on every request and written with an upsert, and matches that no longer apply are deleted rather than left behind as ghosts.
+
+### Filters
+
+The sector, location and minimum-score filters are applied in the database query, not in the browser. An earlier version returned every match row and relied on the client to narrow the list, which meant `total` and `hasMore` described the unfiltered set — the dropdowns looked like they worked because the list did shrink, but the counts did not, and "Load more" would fetch pages that were then filtered away. The filter options themselves come from the whole startup table rather than from the currently loaded page, so narrowing by sector does not erase the other sectors from the dropdown.
+
 ### Personalisation prompt
 
 Email generation calls Groq `qwen/qwen3.8-27b` with temperature 0.7 and JSON-mode output. The prompt supplies three blocks — the user's background, the founder's background, and the list of matched commonalities — and five constraints:
@@ -209,7 +215,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 - **Every claim in the email is traceable.** The prompt only ever receives facts already in the database or extracted from the user's own resume, so the model cannot invent a shared college.
 - **Deterministic fallback templates.** Five templates cover the cases where the user wants a specific structure, and a `renderTemplate` function substitutes variables including method-style placeholders such as `{{sector.toLowerCase()}}`.
 - **The user always edits before sending.** Generation produces a draft in a split-view editor with a regenerate action. Nothing is sent without a human in the loop.
-- **Tests.** 28 unit tests cover the matching algorithm (22 — weights, alias normalisation, company normalisation, the zero-score filter, ranking) and the JSON serialiser (6 — BigInt conversion, Date preservation, nested structures). The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed.
+- **Tests.** 61 unit tests across 5 suites cover the matching algorithm (weights, alias normalisation, company normalisation, the zero-score filter, ranking), the JSON serialiser (BigInt conversion, Date preservation, nested structures), the Groq client and its model fallback chain, the email transport and recipient resolution, and 22 regression tests added after the self-review — the tracking pixel, the localhost guard, onboarding progress, CSV escaping, the resume size limit and the request schemas. The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed. The regression suite exists because twelve bugs shipped past an otherwise green suite once already.
 
 ---
 
@@ -272,7 +278,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 
 ### Data model
 
-Nine models: `User`, `Account`, `Session`, `UserProfile`, `Startup`, `Founder`, `Match`, `OutreachEmail`, plus `VerificationToken` for NextAuth. `Match` is unique on `(userId, founderId)` so re-running matching cannot create duplicates. `OutreachEmail` tracks the funnel with an `EmailStatus` enum — `DRAFT`, `SENT`, `OPENED`, `REPLIED`, `MEETING_BOOKED` — and carries `sentAt`, `openedAt`, `repliedAt` and `meetingBookedAt` timestamps. Open tracking works through a 1×1 transparent GIF served by `/api/track/open/[id]`, which stamps `openedAt` the first time the pixel is fetched.
+Nine models: `User`, `Account`, `Session`, `UserProfile`, `Startup`, `Founder`, `Match`, `OutreachEmail`, plus `VerificationToken` for NextAuth. `Match` is unique on `(userId, founderId)` so re-running matching cannot create duplicates. `OutreachEmail` tracks the funnel with an `EmailStatus` enum — `DRAFT`, `SENT`, `OPENED`, `REPLIED`, `MEETING_BOOKED` — and carries `sentAt`, `openedAt`, `repliedAt` and `meetingBookedAt` timestamps. It also carries an `isTest` flag, because a copy sent to the candidate's own inbox is not outreach and must not appear as outreach on the kanban board. Open tracking works through a 1×1 transparent GIF served by `/api/track/open/[id]`, which stamps `openedAt` the first time the pixel is fetched.
 
 `Match` and `OutreachEmail` both hang off `User`, not `UserProfile`. They originally hung off `UserProfile`, which made the `userId` column ambiguous — one `User` id and one `UserProfile` id, both strings, both usable as a foreign key. Every API route passed `session.user.id`, which is the `User` id, so every write to `Match` was rejected by the database on the `Match_userId_fkey` constraint and the matches list returned a 500. Pointing both relations at `User` removed the ambiguity instead of papering over it with a profile lookup in every handler. It is the kind of bug that a build, a type-check and 28 passing unit tests all missed, because every one of them stops short of the actual foreign key.
 
@@ -284,7 +290,18 @@ It found two production-only failures that no local test could have found — th
 
 Two more checks were added after it caught the OAuth URL bug described in Section 8. The smoke test now performs the real CSRF sign-in handshake and asserts that the authorization URL comes back pointing at GitHub with a callback on the deployed origin. Between them the fourteen checks cover every step a reviewer takes: sign in, complete the profile, get matches, open a founder, generate an email, see the draft, and send a test copy.
 
-One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time, so the first ordinary production deployment once the quota resets takes over the domain and nothing else changes.
+**The API-only smoke test had a blind spot, and it was the worst one.** Every check above goes through an HTTP endpoint. None of them renders a page. So two pages could be completely broken in a browser while all fourteen checks stayed green:
+
+- `/matches` called `useInfiniteQuery` with no `QueryClientProvider` anywhere in the tree. Every visit threw *"No QueryClient set, use QueryClientProvider to set one"* and the page rendered nothing.
+- `/profile/[id]` was a client component that imported the Groq SDK through `@/lib/email-generation`. The SDK refuses to run in a browser, so the import itself threw and every founder profile failed to render.
+
+Both were invisible to the API suite because both endpoints returned perfectly healthy JSON. The fix was to stop testing only what is easy to test. `scripts/browser-smoke.js` drives a real browser through `playwright-core` and the Edge installation already on the machine, signs in with a database session, visits every route, and fails on any console error, any uncaught exception, any appearance of the error boundary, or a missing piece of expected content. It also asserts that `/matches` actually lists founder cards, that the sector filter is populated from the catalogue, and that the `/emails` tabs render panels. It runs with `npm run smoke:browser` and its fourteen checks pass against the deployed URL.
+
+The rule I took from this: a test suite is only as good as the surface it touches. Fourteen green API checks and a completely unusable application are not in tension — they are exactly what you get when the product is a website and the tests only speak HTTP.
+
+One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time. The quota has since reset and the live domain is served by an ordinary production deployment again.
+
+The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (61 tests across 5 suites) and `npm run build`, followed by `npm run smoke` and `npm run smoke:browser` against the deployed URL.
 
 
 
@@ -404,13 +421,41 @@ The fix was one environment variable, and the lesson was that **an OAuth deploym
 
 The general lesson, which I have now learned three times in this project — a retired model, a blocked SMTP credential and a misconfigured auth URL — is that **the failures that matter live outside the code**. They live in environment variables, provider catalogues and IP reputation. A test suite that only exercises code paths cannot see them; the tests have to reach the real provider, the real origin and the real deployment.
 
+### The self-review that found twelve bugs, and what it taught me
+
+The assignment asked for a working tool, so I went back through my own code looking for the places where it was quietly wrong rather than loudly broken. It turned up twelve defects that every existing test had passed over. The interesting part is not the list — it is that **all twelve shared one property: they failed silently**. None of them threw an error. Each one did something plausible and wrong.
+
+The two worst were browser crashes. `/matches` had no `QueryClientProvider`, so React Query threw and the page rendered nothing. `/profile/[id]` imported the Groq SDK into the browser bundle, so the SDK's own browser guard threw on import. Both pages were completely broken for a human and completely healthy for an HTTP test, because both of their endpoints returned valid JSON.
+
+The rest were quieter still:
+
+| Defect | What it did | Why it passed review |
+| --- | --- | --- |
+| Paginated before scoring | Only the first 20 founders were ever scored, so 30 of 50 were permanently invisible | `total` was computed from the rows that survived the filter |
+| Filters parsed and discarded | `sector`, `location` and `minScore` were read from the query string and never applied | The request carried the right parameters |
+| Rank assigned per batch | Every page restarted the ranking at 1, and existing rows were never updated | The rank was always a number |
+| Empty array wiped extracted facts | `[] \|\| undefined` is `[]`, so blank interests overwrote what the resume extractor had found | The write succeeded |
+| Tracking pixel silently dropped | `replace('</body>', ...)` on HTML with no closing body tag is a no-op | The function returned a string |
+| Marked `SENT` before sending | The row was updated to `SENT` *before* the provider was called | The final status was correct when the send succeeded |
+| Response shape mismatch | The API returned `{ email }`; the client read `newEmail.subject` | The endpoint returned 200 |
+| Shared edit state | Editing email A and sending email B sent A's text | Both inputs were controlled components |
+| Tabs with no panels | Draft, Sent and Replied triggers existed with no matching content | The tab bar rendered |
+| 413 on normal resumes | The PDF was uploaded twice, so the request body was 2.33× the file and the platform rejected anything over ~1.9 MB | Small test files never hit the limit |
+| CSV with unescaped commas | `"Acme, Inc."` split into two columns | The file opened in a spreadsheet |
+| `NEXT_PUBLIC_APP_URL` fallback | A missing env var silently pointed tracking pixels at `localhost` | It returned a valid URL |
+
+The upload one is the most instructive, because I found it by measurement rather than by reading. I posted progressively larger PDFs to the deployed endpoint and watched the status codes: a 1.5 MB resume returned 401 (it reached the handler) and a 2 MB resume returned `413 FUNCTION_PAYLOAD_TOO_LARGE`. The platform's limit is 4.5 MB, the client was sending 2.33× the file size, and the upload box promised 5 MB. The user-facing promise was wrong by a factor of two and a half, and only a probe against the real platform could tell me that.
+
+The fixes are in the repository and each one is now covered. But the transferable part is the method: **a bug that fails silently is the one you will ship**, because every check you have is looking for a crash. The twelve above were found by asking three questions of every feature — what does this do when the input is empty, when the input is unusual, and when the input is *bigger than I expect* — and by actually clicking through the product in a browser instead of only curling its endpoints. The browser smoke test in Section 6 exists so that the next person does not have to find them the hard way.
+
 ### Other known limitations
 
 - Single-user scope. No organisation, team or shared pipeline.
 - No rate limiting on the API routes, which is acceptable for a single-user MVP and not for a public one.
-- No pagination beyond a fixed page size on the matches list.
 - `prisma db push` is used rather than a migration ladder, which is the right call while the schema is still moving and the wrong one the moment a second environment exists.
 - The GitHub Actions workflow exists but has not been observed failing, so its failure modes are unproven.
+- **A founder send is not possible yet, and the code says so.** `POST /api/emails/send` exists, resolves the founder's address, sends through Resend and records the result — but it refuses with `503 SENDING_DOMAIN_NOT_VERIFIED` while `RESEND_FROM` is still the Resend sandbox, because `onboarding@resend.dev` can only deliver to the account owner's own address regardless of key permissions. The UI reads a `canSendToFounder` flag from the API and hides the button rather than offering one that cannot work. Enabling it is a DNS exercise: add a domain in the Resend dashboard, publish its SPF and DKIM records at the registrar, point `RESEND_FROM` at it and swap the send-only key for a full-access one. No application code changes. I left the endpoint refusing rather than shipping a button that silently drops mail, because a tool that claims to send outreach and does not is worse than one that is honest about the limit.
+- Resend's free tier allows 100 emails a day and 3,000 a month, which is a real cap on a tool whose whole purpose is sending. The send path already records every attempt, so adding a daily quota and a suppression list is the natural next step rather than a rewrite.
 
 ---
 
@@ -460,6 +505,7 @@ Where this could go if it were a real company rather than an assignment.
 | Emails are personalised, not generic | Every draft is generated from the user's and founder's specific shared facts |
 | No API keys in the repository | Verified by a secret scan over all release files |
 | Honest about trade-offs | Section 8 |
+| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (61 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks) |
 
 ## Appendix B — Repository map
 
@@ -475,6 +521,10 @@ Where this could go if it were a real company rather than an assignment.
 | `src/lib/groq.ts` | Resume extraction and email generation |
 | `src/lib/email.ts` | SMTP and Resend transports |
 | `src/lib/json.ts` | BigInt-safe JSON boundary |
+| `src/lib/validation.ts` | zod schemas for every request body |
+| `src/lib/tracking.ts` | Open-tracking pixel and the public-URL guard |
 | `app/api/health/route.ts` | Database and email-transport reachability |
-| `src/lib/__tests__/` | 39 unit tests across 4 suites |
-| `scripts/e2e-smoke.js` | Authenticated end-to-end smoke test against a live deployment (`npm run smoke`) |
+| `app/api/emails/send/route.ts` | Founder send, gated on a verified sending domain |
+| `src/lib/__tests__/` | 61 unit tests across 5 suites |
+| `scripts/e2e-smoke.js` | Authenticated end-to-end API smoke test against a live deployment (`npm run smoke`) |
+| `scripts/browser-smoke.js` | Browser-level smoke test against a live deployment (`npm run smoke:browser`) |

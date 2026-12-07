@@ -17,8 +17,8 @@
 | `Startup` | 50 | One row per company. `domain` is unique and is the de-duplication key. |
 | `Founder` | 50 | One named founder per startup, with role, LinkedIn URL, education, previous companies, skills, interests and hometown. |
 | `UserProfile` | 0 initially | One per signed-in candidate, created during onboarding. |
-| `Match` | 0 initially | One per candidate–founder pair, unique on `(userId, founderId)`, with score, human-readable reasons and rank. |
-| `OutreachEmail` | 0 initially | One per candidate–founder email, with the funnel status and timestamps. |
+| `Match` | 0 initially | One per candidate–founder pair, unique on `(userId, founderId)`, with score, human-readable reasons and rank. Scores and ranks are recomputed and upserted on every request, and rows that no longer score are deleted. |
+| `OutreachEmail` | 0 initially | One per candidate–founder email, with the funnel status, timestamps, and an `isTest` flag so a copy sent to the candidate's own inbox is not counted as outreach. |
 | `User` / `Account` / `Session` | 0 initially | NextAuth identity and database-backed sessions. |
 
 ### Coverage
