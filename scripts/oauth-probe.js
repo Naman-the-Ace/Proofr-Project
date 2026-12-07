@@ -1,3 +1,4 @@
+const fs = require('fs')
 const path = require('path')
 
 const PROJECT_ROOT = path.resolve(__dirname, '..')
@@ -6,6 +7,37 @@ const { chromium } = require(path.join(PROJECT_ROOT, 'node_modules', 'playwright
 const BASE_URL = process.env.SMOKE_BASE_URL || 'https://proofr-project-9xxc.vercel.app'
 const CLIENT_ID = process.env.GITHUB_ID || 'Ov23liLWuQavQGww8YFz'
 const CALLBACK_URL = `${BASE_URL}/api/auth/callback/github`
+
+// The secret is only ever read from the local, gitignored env file, and it
+// is never printed. Without it the token-endpoint check would be skipped and
+// a broken callback URL would go unnoticed until a reviewer tried to sign in.
+function readLocalEnv() {
+  const envPath = path.join(PROJECT_ROOT, '.env.local')
+  const values = {}
+
+  if (!fs.existsSync(envPath)) return values
+
+  for (const rawLine of fs.readFileSync(envPath, 'utf-8').split('\n')) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+
+    const separator = line.indexOf('=')
+    if (separator === -1) continue
+
+    const key = line.slice(0, separator).trim()
+    let value = line.slice(separator + 1).trim()
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1)
+    }
+
+    values[key] = value
+  }
+
+  return values
+}
 
 const results = []
 
@@ -104,7 +136,7 @@ async function main() {
   //    The token endpoint tells us exactly what GitHub thinks of the
   //    registered callback URL.
   // ---------------------------------------------------------------------
-  const secret = process.env.GITHUB_SECRET
+  const secret = process.env.GITHUB_SECRET || readLocalEnv().GITHUB_SECRET
 
   if (!secret) {
     console.log('\nSKIP  GitHub token-endpoint check (set GITHUB_SECRET to run it)')
@@ -133,7 +165,11 @@ async function main() {
     } else if (error === 'incorrect_client_credentials') {
       record('the GitHub client secret is valid', false, `error=${error}`)
     } else if (error === 'bad_verification_code') {
-      console.log('\nPASS  GitHub accepted the client credentials and the registered callback URL.')
+      record(
+        'GitHub accepts the client secret and the registered callback URL',
+        true,
+        'error=bad_verification_code (only the deliberately fake code was rejected)'
+      )
     } else {
       console.log(`\nWARN  GitHub token endpoint answered: error=${error}`)
     }
