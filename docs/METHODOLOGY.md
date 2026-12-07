@@ -299,9 +299,13 @@ Both were invisible to the API suite because both endpoints returned perfectly h
 
 The rule I took from this: a test suite is only as good as the surface it touches. Fourteen green API checks and a completely unusable application are not in tension — they are exactly what you get when the product is a website and the tests only speak HTTP.
 
+**The third blind spot was the first thirty seconds.** Both suites above begin with an authenticated session, because that is the easiest session to create from a script. It means neither of them ever experienced what a reviewer experiences: a cold visit to the landing page, a click on "Continue with GitHub", and the OAuth round trip. `scripts/ux-check.js` (`npm run smoke:ux`) starts where a reviewer starts. It opens the landing page as a brand-new visitor, confirms there is a visible way in, confirms that a *failed* sign-in explains itself instead of showing a dead end, then signs in and walks every dashboard page and a founder profile, failing on any console error.
+
+Writing that test found a bug that the other two suites could not have found: the demo sign-in called `router.push()` immediately followed by `router.refresh()`, and the refresh cancelled the navigation that was still in flight. The cookie was set correctly, the session resolved correctly on the server, and the user still ended up back on the login screen. The fix was to use a full navigation, because a session change has to be seen by the server. Twelve checks, all passing against the live URL.
+
 One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time. The quota has since reset and the live domain is served by an ordinary production deployment again.
 
-The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (61 tests across 5 suites) and `npm run build`, followed by `npm run smoke` and `npm run smoke:browser` against the deployed URL.
+The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (61 tests across 5 suites) and `npm run build`, followed by `npm run smoke`, `npm run smoke:browser` and `npm run smoke:ux` against the deployed URL.
 
 
 
@@ -421,6 +425,22 @@ The fix was one environment variable, and the lesson was that **an OAuth deploym
 
 The general lesson, which I have now learned three times in this project — a retired model, a blocked SMTP credential and a misconfigured auth URL — is that **the failures that matter live outside the code**. They live in environment variables, provider catalogues and IP reputation. A test suite that only exercises code paths cannot see them; the tests have to reach the real provider, the real origin and the real deployment.
 
+### The OAuth callback bug, and what it taught me
+
+The `NEXTAUTH_URL` fix above was necessary but not sufficient, and finding that out was worth writing down.
+
+`NEXTAUTH_URL` controls the origin the app *asks* GitHub to return the user to. The GitHub OAuth app has its own **Callback URL** field, and GitHub compares the two **exactly** — character for character, including the trailing slash. If they differ, GitHub refuses to issue a token at all and answers the token request with `redirect_uri_mismatch`.
+
+In this deployment the two sides did not match. The app was correctly sending `https://proofr-project-9xxc.vercel.app/api/auth/callback/github`, while the OAuth app still had `http://localhost:3000/api/auth/callback/github` registered from local development. The client id and client secret were valid — GitHub's error was specifically `redirect_uri_mismatch`, not `incorrect_client_credentials` — but no real user could complete the round trip. The database contained **zero** session rows, which is the quiet proof that the OAuth flow had never once succeeded against the live deployment.
+
+Every existing test passed, for the same reason they always passed: each one manufactured its own session and skipped the handshake entirely. The test that finally exposed it had to go to GitHub's own token endpoint with a deliberately invalid code and read the error that came back.
+
+The fix is a single field in GitHub's settings, and it is outside the repository, which is the uncomfortable part: **the configuration that determines whether a reviewer can get into the product is not version-controlled with the product.** Two things follow from that.
+
+First, the failure must not be silent. The login screen now distinguishes an OAuth failure from a generic error and names the actual cause, including the exact field to fix, instead of the "Something went wrong" I shipped first. A dead end with no explanation is indistinguishable from a broken application.
+
+Second, a product must not depend on a single configuration that nobody can repair from the code. So the deployment also ships an opt-in **demo access** path: `DEMO_MODE=true` signs a visitor into one shared, fixed-identity account with a completed profile, so the product can be reviewed end to end even while the OAuth app is misconfigured. It is off by default, it grants no privilege a normal user does not have, and it is documented as a safety net rather than a replacement. The point is not that a reviewer should not need it. The point is that a configuration mistake should never be able to take the whole product offline for someone evaluating it.
+
 ### The self-review that found twelve bugs, and what it taught me
 
 The assignment asked for a working tool, so I went back through my own code looking for the places where it was quietly wrong rather than loudly broken. It turned up twelve defects that every existing test had passed over. The interesting part is not the list — it is that **all twelve shared one property: they failed silently**. None of them threw an error. Each one did something plausible and wrong.
@@ -454,6 +474,7 @@ The fixes are in the repository and each one is now covered. But the transferabl
 - No rate limiting on the API routes, which is acceptable for a single-user MVP and not for a public one.
 - `prisma db push` is used rather than a migration ladder, which is the right call while the schema is still moving and the wrong one the moment a second environment exists.
 - The GitHub Actions workflow exists but has not been observed failing, so its failure modes are unproven.
+- **GitHub sign-in needs one field changed outside the repository.** The OAuth app's Callback URL must be `https://proofr-project-9xxc.vercel.app/api/auth/callback/github`. The exact steps are in the README under "Fixing GitHub sign-in". Until that is done, demo access (`DEMO_MODE=true`) keeps the product reviewable.
 - **A founder send is not possible yet, and the code says so.** `POST /api/emails/send` exists, resolves the founder's address, sends through Resend and records the result — but it refuses with `503 SENDING_DOMAIN_NOT_VERIFIED` while `RESEND_FROM` is still the Resend sandbox, because `onboarding@resend.dev` can only deliver to the account owner's own address regardless of key permissions. The UI reads a `canSendToFounder` flag from the API and hides the button rather than offering one that cannot work. Enabling it is a DNS exercise: add a domain in the Resend dashboard, publish its SPF and DKIM records at the registrar, point `RESEND_FROM` at it and swap the send-only key for a full-access one. No application code changes. I left the endpoint refusing rather than shipping a button that silently drops mail, because a tool that claims to send outreach and does not is worse than one that is honest about the limit.
 - Resend's free tier allows 100 emails a day and 3,000 a month, which is a real cap on a tool whose whole purpose is sending. The send path already records every attempt, so adding a daily quota and a suppression list is the natural next step rather than a rewrite.
 
@@ -505,7 +526,7 @@ Where this could go if it were a real company rather than an assignment.
 | Emails are personalised, not generic | Every draft is generated from the user's and founder's specific shared facts |
 | No API keys in the repository | Verified by a secret scan over all release files |
 | Honest about trade-offs | Section 8 |
-| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (61 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks) |
+| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (61 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks), `npm run smoke:ux` (12 live reviewer-journey checks), `npm run smoke:oauth` (5 live OAuth checks) |
 
 ## Appendix B — Repository map
 
@@ -528,3 +549,6 @@ Where this could go if it were a real company rather than an assignment.
 | `src/lib/__tests__/` | 61 unit tests across 5 suites |
 | `scripts/e2e-smoke.js` | Authenticated end-to-end API smoke test against a live deployment (`npm run smoke`) |
 | `scripts/browser-smoke.js` | Browser-level smoke test against a live deployment (`npm run smoke:browser`) |
+| `scripts/ux-check.js` | Reviewer-journey smoke test: landing page → sign in → every page (`npm run smoke:ux`) |
+| `scripts/oauth-probe.js` | GitHub OAuth handshake check: authorize URL, PKCE, live callback origin (`npm run smoke:oauth`) |
+| `app/api/auth/demo/route.ts` | Opt-in shared demo session, so a reviewer is never locked out by an OAuth configuration that lives outside the repository |

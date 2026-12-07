@@ -87,15 +87,38 @@ It needs `DATABASE_URL` and, for the SMTP stage, `SMTP_USER` / `SMTP_PASS`.
 ```bash
 npm run smoke          # API level
 npm run smoke:browser  # browser level
+npm run smoke:ux       # reviewer journey (first visit -> sign in -> every page)
+npm run smoke:oauth    # GitHub OAuth transaction (app side)
 ```
 
 `npm run smoke` drives the live deployment end to end with a real database session: it creates a throwaway user, walks the profile → onboarding → matches → founder → email generation → drafts → test send path, asserts on response bodies rather than status codes alone, and deletes every record it created. It is the check that catches the bugs unit tests cannot — a foreign key that the database rejects, a model the provider has retired, a transport that works locally but is blocked from the deployment's IP range. Point it somewhere else with `SMOKE_BASE_URL`.
 
 `npm run smoke:browser` covers the surface the API suite cannot see. It signs a real browser in with a database session, visits every route and fails on any console error, uncaught exception or error boundary. It also asserts that `/matches` actually lists founder cards, that the sector filter is populated from the catalogue and that the `/emails` tabs render panels. It uses `playwright-core` with the Edge or Chrome already installed on the machine, so there is no browser download.
 
-Both suites have 14 checks and both pass against the live URL.
+`npm run smoke:ux` is the closest thing to the reviewer's actual first five minutes: it opens the landing page as a brand-new visitor, checks the login screen offers a working way in, checks a failed GitHub sign-in explains itself instead of showing a dead end, then signs in and walks every dashboard page and a founder profile, failing on any console error.
 
-> Why two suites: an earlier version of this project had a fully green API suite and two pages that crashed on load for every human who visited them. API checks never render a page. If you change this app, run both.
+`npm run smoke:oauth` drives the real GitHub sign-in handshake in a browser and asserts the authorization URL carries the right client id, scope, PKCE challenge and a callback on the deployed origin. It is the check that keeps the app side of OAuth honest. If you also export `GITHUB_SECRET`, it additionally asks GitHub's token endpoint whether the registered callback URL matches and prints the exact value GitHub expects when it does not.
+
+All four suites pass against the live URL.
+
+> Why two suites: an earlier version of this project had a fully green API suite and two pages that crashed on load for every human who visited them. API checks never render a page. If you change this app, run all four.
+
+### Fixing GitHub sign-in
+
+GitHub matches the OAuth callback URL **exactly**, character for character. If the registered callback and the one your deployment requests differ by even a trailing slash, GitHub refuses to hand the session back and the user lands on the login screen again with no explanation.
+
+The OAuth app used for this deployment currently has `http://localhost:3000/api/auth/callback/github` registered. To make GitHub sign-in work against the live URL:
+
+1. GitHub → **Settings** → **Developer settings** → **OAuth Apps** → your app
+2. Set **Callback URL** to `https://proofr-project-9xxc.vercel.app/api/auth/callback/github`
+3. Save. The change is live immediately — no redeploy needed.
+
+`NEXTAUTH_URL` must be the same public origin, and it already is.
+
+Until that one field is updated, the login screen offers **"Explore with a sample profile"**, which signs the visitor into a shared demo account with a completed profile so the product can be reviewed end to end. The demo account is opt-in (`DEMO_MODE=true`), is a single fixed identity, and is switched off by removing that variable.
+
+> The demo path is a safety net, not a replacement. It exists so a reviewer is never locked out by an OAuth configuration that lives outside the repository.
+
 
 ### Environment Variables
 
@@ -130,6 +153,11 @@ TEST_RECIPIENT_EMAIL="your-inbox@example.com"
 
 # App
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+# Optional: shared demo account so reviewers are never locked out by an
+# OAuth configuration that lives outside the repository.
+DEMO_MODE="false"
+NEXT_PUBLIC_DEMO_MODE="false"
 ```
 
 > Gmail rejects app-password SMTP authentication from Vercel's datacenter IPs with `535-5.7.8`, even when the same credentials work locally. Set `RESEND_API_KEY` in production so sending goes over HTTPS instead. `GET /api/health` reports which transport is active and whether it is reachable.
@@ -166,6 +194,7 @@ Proofr-Project/
 │   │   ├── emails/          # Review & edit emails
 │   │   └── outreach/        # Kanban tracker
 │   ├── api/                 # API routes
+│   │   ├── auth/demo/       # Shared demo session (opt-in)
 │   │   └── health/          # Database + email transport reachability
 │   ├── privacy/
 │   ├── terms/
@@ -183,7 +212,8 @@ Proofr-Project/
 │   ├── startups.csv         # Startup data source (50 startups)
 │   ├── verify-emails.ts     # MX + SMTP + catch-all verification
 │   ├── e2e-smoke.js         # Live API smoke test (npm run smoke)
-│   └── browser-smoke.js     # Live browser smoke test (npm run smoke:browser)
+│   ├── browser-smoke.js     # Live browser smoke test (npm run smoke:browser)
+│   └── ux-check.js          # Reviewer-journey smoke test (npm run smoke:ux)
 ├── public/
 ├── src/
 │   ├── components/

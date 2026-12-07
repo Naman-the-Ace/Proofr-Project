@@ -5,18 +5,56 @@ import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Github, Mail, Lock, AlertCircle } from 'lucide-react'
+import { Github, Mail, Lock, AlertCircle, FlaskConical } from 'lucide-react'
+
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+
+function oauthErrorMessage(code: string | null): string {
+  if (!code) return ''
+  if (code === 'Configuration' || code === 'CallbackRouteError' || code === 'Callback') {
+    return 'GitHub sign-in could not be completed. The OAuth app registered on GitHub is pointing its callback at http://localhost:3000, so GitHub refuses to hand the session back to this deployment. See the README section "Fixing GitHub sign-in".'
+  }
+  if (code === 'AccessDenied') {
+    return 'The GitHub authorisation was cancelled or declined.'
+  }
+  return 'GitHub sign-in could not be completed. Please try again, or use the demo account below.'
+}
 
 function LoginForm() {
   const searchParams = useSearchParams()
   const callbackUrl = searchParams.get('callbackUrl') || '/matches'
   const error = searchParams.get('error')
   const [isLoading, setIsLoading] = useState(false)
+  const [isDemoLoading, setIsDemoLoading] = useState(false)
+  const [demoError, setDemoError] = useState('')
 
   const handleGitHubSignIn = () => {
     setIsLoading(true)
     signIn('github', { callbackUrl })
   }
+
+  const handleDemoSignIn = async () => {
+    setIsDemoLoading(true)
+    setDemoError('')
+    try {
+      const response = await fetch('/api/auth/demo', { method: 'POST' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message || 'Demo access is not available')
+      }
+      const payload = await response.json().catch(() => ({}))
+      if (!payload.success) {
+        throw new Error(payload.message || 'Demo access is not available')
+      }
+      // A full navigation guarantees the server sees the new session cookie.
+      window.location.assign(payload.redirectTo || callbackUrl)
+    } catch (err) {
+      setDemoError(err instanceof Error ? err.message : 'Demo access failed')
+      setIsDemoLoading(false)
+    }
+  }
+
+  const message = oauthErrorMessage(error)
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-12">
@@ -31,10 +69,10 @@ function LoginForm() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" />
-              <span>{error === 'Configuration' ? 'Configuration error. Please try again.' : 'Something went wrong. Please try again.'}</span>
+          {message && (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+              <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span>{message}</span>
             </div>
           )}
 
@@ -47,6 +85,39 @@ function LoginForm() {
             <Github className="h-5 w-5" />
             {isLoading ? 'Redirecting to GitHub...' : 'Continue with GitHub'}
           </Button>
+
+          {DEMO_MODE && (
+            <>
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-card px-2 text-muted-foreground">or</span>
+                </div>
+              </div>
+
+              <Button
+                onClick={handleDemoSignIn}
+                disabled={isDemoLoading}
+                variant="outline"
+                className="w-full gap-2"
+                size="lg"
+              >
+                <FlaskConical className="h-5 w-5" />
+                {isDemoLoading ? 'Opening the demo...' : 'Explore with a sample profile'}
+              </Button>
+
+              <p className="text-center text-xs text-muted-foreground">
+                Opens a shared demo account with a completed profile so you can look around
+                immediately. Nothing you do here affects a real account.
+              </p>
+
+              {demoError && (
+                <p className="text-center text-xs text-destructive">{demoError}</p>
+              )}
+            </>
+          )}
 
           <div className="relative">
             <div className="absolute inset-0 flex items-center">

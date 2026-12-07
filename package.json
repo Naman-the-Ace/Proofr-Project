@@ -18,7 +18,9 @@
     "verify:emails": "ts-node --compiler-options {\"module\":\"CommonJS\"} scripts/verify-emails.ts",
     "postinstall": "prisma generate",
     "smoke": "node scripts/e2e-smoke.js",
-    "smoke:browser": "node scripts/browser-smoke.js"
+    "smoke:browser": "node scripts/browser-smoke.js",
+    "smoke:ux": "node scripts/ux-check.js",
+    "smoke:oauth": "node scripts/oauth-probe.js"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"

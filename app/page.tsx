@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ArrowRight, Users, Mail, CheckCircle, Target, Zap } from 'lucide-react'
 
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+
 export default function HomePage() {
   return (
     <div className="flex flex-col">
@@ -24,6 +26,11 @@ export default function HomePage() {
               <Button size="lg" className="w-full sm:w-auto" asChild>
                 <Link href="/login">Start Free - Sign in with GitHub</Link>
               </Button>
+              {DEMO_MODE && (
+                <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
+                  <Link href="/login?demo=1">Explore the demo instead</Link>
+                </Button>
+              )}
               <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
                 <Link href="#how-it-works">
                   See How It Works
