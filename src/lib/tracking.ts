@@ -29,11 +29,27 @@ export function generateTrackingPixelHtml(emailId: string): string {
 
 export async function recordEmailOpen(emailId: string): Promise<void> {
   try {
+    const current = await prisma.outreachEmail.findUnique({
+      where: { id: emailId },
+      select: { status: true, openedAt: true },
+    })
+
+    if (!current) return
+
+    // A tracking pixel hit records an open, but it is not proof a human read
+    // the email (image blocking and privacy proxies affect it). Never downgrade
+    // a higher-intent state that the candidate set manually, and record the
+    // first open time only once.
+    if (current.status === 'REPLIED' || current.status === 'MEETING_BOOKED') {
+      return
+    }
+
     await prisma.outreachEmail.update({
       where: { id: emailId },
       data: {
         status: 'OPENED',
-        openedAt: new Date(),
+        // openedAt is written once, on the first open.
+        ...(current.openedAt === null ? { openedAt: new Date() } : {}),
       },
     })
   } catch (error) {

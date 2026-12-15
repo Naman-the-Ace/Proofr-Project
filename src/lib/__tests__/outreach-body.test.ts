@@ -1,6 +1,7 @@
 import {
   composeFounderBodies,
   composeTestBodies,
+  ensureSignOff,
   escapeHtml,
 } from '../outreach-body'
 
@@ -44,6 +45,42 @@ describe('composeFounderBodies', () => {
 
   it('converts newlines to line breaks in the html body', () => {
     expect(composeFounderBodies('one\ntwo').html).toContain('one<br>two')
+  })
+})
+
+describe('ensureSignOff', () => {
+  it('adds the name when the email stops at the closing', () => {
+    const result = ensureSignOff('Hi there\n\nWould you be open to a call?\n\nBest,', 'Aarav')
+
+    expect(result).toBe('Hi there\n\nWould you be open to a call?\n\nBest,\nAarav')
+  })
+
+  it('adds the closing when there is no sign-off at all', () => {
+    const result = ensureSignOff('Hi there\n\nWould you be open to a call?', 'Aarav')
+
+    expect(result).toContain('Best,\nAarav')
+  })
+
+  it('leaves an email that already ends with the name alone', () => {
+    const body = 'Hi there\n\nBest,\nAarav'
+
+    expect(ensureSignOff(body, 'Aarav')).toBe(body)
+  })
+
+  it('does not duplicate a name that is already signed', () => {
+    const result = ensureSignOff('Hi\n\nRegards,\nAarav', 'Aarav')
+
+    expect(result.match(/Aarav/g)).toHaveLength(1)
+  })
+
+  it('handles a sign-off with no comma', () => {
+    const result = ensureSignOff('Hi\n\nThanks', 'Aarav')
+
+    expect(result).toBe('Hi\n\nThanks\nAarav')
+  })
+
+  it('returns the body unchanged when there is no name', () => {
+    expect(ensureSignOff('Hi\n\nBest,', '')).toBe('Hi\n\nBest,')
   })
 })
 

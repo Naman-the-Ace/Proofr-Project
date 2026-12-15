@@ -3,7 +3,7 @@
 A cold-emailing tool for Indian startup job seekers. Find relevant founders, generate personalized emails based on commonalities, and track your outreach.
 
 **Live:** https://proofr-project-9xxc.vercel.app
-**Methodology:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Database note:** [`docs/DATABASE_NOTE.md`](docs/DATABASE_NOTE.md) · **Email verification evidence:** [`docs/email-verification-report.md`](docs/email-verification-report.md)
+**Methodology:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Database note:** [`docs/DATABASE_NOTE.md`](docs/DATABASE_NOTE.md) · **Email verification evidence:** [`docs/email-verification-report.md`](docs/email-verification-report.md) · **Security:** [`docs/SECURITY.md`](docs/SECURITY.md)
 
 ## 🎯 Features
 
@@ -12,7 +12,7 @@ A cold-emailing tool for Indian startup job seekers. Find relevant founders, gen
 - **Personalized Email Generation** - AI writes cold emails opening with specific commonalities
 - **Email Review & Test Send** - Split-view editor, regenerate option, send test emails to yourself
 - **Outreach Tracking** - Kanban board: Draft → Sent → Opened → Replied → Meeting Booked
-- **Verified Founder Emails** - Every address is MX-checked, SMTP-probed and catch-all tested, with a published confidence score
+- **Founder Emails** - Every domain is MX-checked and addresses are pattern-inferred at domain level; individual mailboxes are not verified, so nothing is sent to founders unless you explicitly enable real sending
 - **Production Ready** - Next.js 14, Prisma, PostgreSQL (Neon), NextAuth, Vercel deployment, `/api/health` endpoint
 
 ## 🏗️ Architecture
@@ -170,7 +170,7 @@ NEXT_PUBLIC_DEMO_MODE="false"
 
 ### Sending to a founder
 
-`POST /api/emails/send` can send to the founder's known address, but Resend's sandbox domain (`onboarding@resend.dev`) may only deliver to the account owner's own inbox, so the endpoint returns `503 SENDING_DOMAIN_NOT_VERIFIED` until a real domain is configured. The UI reads a `canSendToFounder` flag from the API and hides the button rather than offering one that cannot work.
+`POST /api/emails/send` can send to the founder's known address, but it is gated behind the `ENABLE_REAL_FOUNDER_SENDING` feature flag (off by default) and requires a verified sending domain. Resend's sandbox domain (`onboarding@resend.dev`) may only deliver to the account owner's own inbox, so until both are configured the endpoint returns `503` and the UI hides the founder-send button rather than offering one that cannot work. Test sends always go to your own inbox.
 
 To enable it:
 

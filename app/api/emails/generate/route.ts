@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       return Response.json({ message: parsed.message }, { status: 400 })
     }
 
-    const { founderId, userFacts } = parsed.data
+    const { founderId } = parsed.data
 
     const [founder, userProfile] = await Promise.all([
       prisma.founder.findUnique({
@@ -50,13 +50,16 @@ export async function POST(request: Request) {
       },
     })
 
-    const facts = userFacts || {
-      education: [],
-      companies: [],
-      skills: [],
-      interests: [],
-      hometown: '',
-      activities: [],
+    // Candidate facts come exclusively from the authenticated user's persisted
+    // profile. Client-supplied facts are never trusted here: a caller could
+    // fabricate a shared college or employer that does not exist.
+    const facts = {
+      education: userProfile.education ?? [],
+      companies: userProfile.companies ?? [],
+      skills: userProfile.skills ?? [],
+      interests: userProfile.interests ?? [],
+      hometown: userProfile.hometown ?? '',
+      activities: userProfile.activities ?? [],
     }
 
     const email = await generateColdEmail({

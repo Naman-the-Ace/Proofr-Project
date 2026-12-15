@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { prisma } from '@/lib/prisma'
+import { seedDemoDrafts } from '@/lib/demo-seed'
 
 export const dynamic = 'force-dynamic'
 
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
 
     // Give the demo account a profile that actually matches founders, so the
     // reviewer lands on a populated product rather than an empty state.
-    await prisma.userProfile.create({
+    const profile = await prisma.userProfile.create({
       data: {
         userId: user.id,
         email,
@@ -82,6 +83,10 @@ export async function POST(request: Request) {
         ...DEMO_PROFILE,
       },
     })
+
+    // A few real drafts, so the email and outreach screens have content.
+    // They stay in DRAFT because nothing has been sent to any founder.
+    await seedDemoDrafts(user.id, profile)
 
     const sessionToken = randomBytes(32).toString('hex')
     const expires = new Date(Date.now() + DEMO_SESSION_HOURS * 60 * 60 * 1000)

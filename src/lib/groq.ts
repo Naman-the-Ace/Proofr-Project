@@ -2,10 +2,27 @@ import Groq from 'groq-sdk'
 import { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
 import { extractJsonObject } from './json'
 import { hasSharedBackground } from './matching'
+import { ensureSignOff } from './outreach-body'
+import { buildFallbackEmail, validateGeneratedEmail, GeneratedEmail, ExtractedFacts } from './email-output'
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-})
+/*
+ * The Groq client is created lazily. Constructing it at module load throws
+ * when GROQ_API_KEY is absent (groq-sdk requires the key up front), which
+ * would break imports in any environment that has not configured the key -
+ * including unit tests. The tool stays usable without a key because
+ * generateColdEmail falls back to the deterministic template.
+ */
+let groqClient: Groq | null = null
+
+function getGroqClient(): Groq {
+  if (!groqClient) {
+    if (!process.env.GROQ_API_KEY?.trim()) {
+      throw new Error('GROQ_API_KEY is not configured; email generation falls back to the deterministic template.')
+    }
+    groqClient = new Groq({ apiKey: process.env.GROQ_API_KEY })
+  }
+  return groqClient
+}
 
 const MODEL = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b'
 
@@ -32,7 +49,7 @@ async function createJsonCompletion(params: JsonCompletionParams): Promise<strin
 
   for (const model of models) {
     try {
-      const completion = await groq.chat.completions.create({
+      const completion = await getGroqClient().chat.completions.create({
         messages: params.messages,
         model,
         temperature: params.temperature,
@@ -46,7 +63,7 @@ async function createJsonCompletion(params: JsonCompletionParams): Promise<strin
   }
 
   try {
-    const completion = await groq.chat.completions.create({
+    const completion = await getGroqClient().chat.completions.create({
       messages: params.messages,
       model: MODEL,
       temperature: params.temperature,
@@ -56,16 +73,6 @@ async function createJsonCompletion(params: JsonCompletionParams): Promise<strin
   } catch {
     throw lastError
   }
-}
-
-export type ExtractedFacts = {
-  education: string[]
-  companies: string[]
-  skills: string[]
-  interests: string[]
-  hometown: string
-  highSchool: string
-  activities: string[]
 }
 
 export async function extractFactsFromResume(resumeText: string): Promise<ExtractedFacts> {
@@ -110,38 +117,6 @@ ${resumeText}
       highSchool: '',
       activities: [],
     }
-  }
-}
-
-/**
- * The deterministic email. This is the path taken when no API key is
- * configured and when the model returns something unusable, so it has to
- * respect the same rule as the model prompt: no invented overlap when the
- * candidate and the founder share no background.
- */
-export function buildFallbackEmail(
-  params: {
-    userName: string
-    userCompanies: string[]
-    sector: string
-    founderName: string
-    companyName: string
-    matchReasons: string[]
-  },
-  sharedBackground: boolean
-): { subject: string; body: string } {
-  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
-
-  if (!sharedBackground) {
-    return {
-      subject: `${params.companyName} | ${params.userName} interested in ${params.sector}`,
-      body: `Hi ${params.founderName},\n\nI have been following ${params.companyName}'s work in ${params.sector.toLowerCase()}, and the problem you are solving is one I would like to learn more about.\n\nI am a ${userContext} working in ${params.sector.toLowerCase()}, and I would love to hear how you got to this point. Would you be open to a 15-minute call?\n\nBest,\n${params.userName}`,
-    }
-  }
-
-  return {
-    subject: `${params.matchReasons[0] || 'Connection'} | ${params.userName} interested in ${params.companyName}`,
-    body: `Hi ${params.founderName},\n\nI noticed we both ${params.matchReasons[0]?.toLowerCase() || 'share a background'}. As a ${userContext} interested in ${params.sector}, I've been following ${params.companyName}'s work in ${params.sector.toLowerCase()}.\n\nWould you be open to a 15-min call to discuss your journey? I'd love to learn from your experience.\n\nBest,\n${params.userName}`,
   }
 }
 
@@ -193,14 +168,23 @@ export async function generateColdEmail(params: {
   // With no API key the tool stays usable: it falls back to the
   // deterministic email instead of failing.
   if (template.id === 'cold-outreach-v1' || !params.templateId) {
-    if (!isAiConfigured()) {
-      return buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+    let generated: GeneratedEmail
+    if (isAiConfigured()) {
+      const ai = await generateAIColdEmail(params)
+      generated = validateGeneratedEmail(ai) ?? buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+    } else {
+      generated = buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
     }
-    return generateAIColdEmail(params)
+
+    return {
+      subject: generated.subject,
+      body: ensureSignOff(generated.body, params.userName),
+    }
   }
 
   // For custom templates, render with variables
-  return renderTemplate(template, variables)
+  const rendered = renderTemplate(template, variables)
+  return validateGeneratedEmail(rendered) ?? rendered
 }
 
 async function generateAIColdEmail(params: {
@@ -255,7 +239,7 @@ ${
 2. Shows genuine interest in their company (mention something specific about the company)
 3. Has a clear, low-friction ask (15-min call / coffee chat)
 4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
-5. Signs with the user's name
+5. Ends with exactly "Best," on its own line and the user's name on the line after it
 
 Subject line format: [Commonality] | ${params.userName} interested in ${params.companyName}`
     : `IMPORTANT: You have NO shared background with this founder. The list above contains only situational reasons (such as the company's city, sector or stage). You must NOT claim a shared college, employer, hometown or interest, and you must not use the word "both", "we both", or "we have both".
@@ -265,7 +249,7 @@ Write a concise, personal cold email (max 120 words) that:
 2. Names the company and what it does in a way that shows real understanding
 3. Makes a clear, low-friction ask (a 15-minute chat about their journey)
 4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
-5. Signs with the user's name
+5. Ends with exactly "Best," on its own line and the user's name on the line after it
 
 Subject line format: [Reason for writing] | ${params.userName} interested in ${params.companyName}`
 }
@@ -321,4 +305,4 @@ export async function generateColdEmailWithTemplate(
 export type { EmailTemplate } from './templates'
 export { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate } from './templates'
 
-export default groq
+export default groqClient

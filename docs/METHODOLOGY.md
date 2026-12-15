@@ -77,15 +77,15 @@ A startup was included if it met all of these:
 
 | Metric | Value |
 | --- | --- |
-| Startups | 50 |
-| Founders | 50 (one per startup) |
-| Sectors | 16 (Fintech, SaaS, Ecommerce, Edtech, Food Tech, Logistics, DevTools, B2B, Quick Commerce, Consumer, Hospitality, Mobility, AdTech, Gaming, InsurTech, Social Commerce) |
-| Cities | 9 (Bengaluru, Mumbai, Delhi, Gurugram, Noida, Chennai, Hyderabad, Pune, Patna) |
-| States | 8 |
-| Stages | 2 (Unicorn, Bootstrapped) |
-| Founders with a LinkedIn URL | 50 / 50 |
-| Founders with a usable email address | 50 / 50 |
-| Total funding represented | ~$40.2B |
+| Startups | 71 |
+| Founders | 71 (one per startup) |
+| Sectors | 18 (Fintech, SaaS, B2B, DevTools, Ecommerce, AgriTech, Consumer, Edtech, AI/ML, Food Tech, Quick Commerce, Mobility, Logistics, AdTech, Hospitality, Gaming, InsurTech, Social Commerce) |
+| Cities | 11 (Bengaluru, Gurugram, Mumbai, Chennai, Noida, Hyderabad, Patna, Pune, Delhi, Jaipur, New Delhi) |
+| States | 9 (Karnataka, Haryana, Maharashtra, Tamil Nadu, Uttar Pradesh, Bihar, Delhi, Telangana, Rajasthan) |
+| Stages | 7 (Unicorn 47, Series B 7, Series A 6, Series C 6, Bootstrapped 2, Series D 2, Seed 1) |
+| Founders with a LinkedIn URL | 71 / 71 |
+| Founders with a usable email address | 71 / 71 |
+| Total funding represented | ~$42.6B |
 
 ---
 
@@ -178,7 +178,7 @@ The full per-founder table, including every SMTP response code where one was obt
 | MX resolution | `dns.resolveMx` | $0 | one lookup per domain, cached |
 | Mailbox probe | direct SMTP to the domain's MX host, port 25 | $0 | one session per address |
 | Catch-all probe | direct SMTP to the same MX host | $0 | one extra probe per domain |
-| Commercial verification API | Never used | — | would be $30–$150 per 1,000 |
+| Commercial verification API | Never used | — | commercial pricing depends on provider and volume |
 
 **The marginal cost of verifying 1,000 founders is effectively $0.** The real cost is time and risk, not money: roughly 50 minutes of wall clock at 3 s per probe, and a nonzero risk of the sending account being throttled by the mail provider for looking like a spammer. That is why the script probes a configurable sample by default and is rate-limited.
 
@@ -237,7 +237,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 - **Every claim in the email is traceable.** The prompt only ever receives facts already in the database or extracted from the user's own resume, so the model cannot invent a shared college.
 - **Deterministic fallback templates.** Five templates cover the cases where the user wants a specific structure, and a `renderTemplate` function substitutes variables including method-style placeholders such as `{{sector.toLowerCase()}}`.
 - **The user always edits before sending.** Generation produces a draft in a split-view editor with a regenerate action. Nothing is sent without a human in the loop.
-- **Tests.** 95 unit tests across 7 suites cover the matching algorithm (weights, alias normalisation, company normalisation, the zero-score filter, ranking), the JSON serialiser (BigInt conversion, Date preservation, nested structures), the Groq client and its model fallback chain, the email transport and recipient resolution, and 22 regression tests added after the self-review — the tracking pixel, the localhost guard, onboarding progress, CSV escaping, the resume size limit and the request schemas. The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed. The regression suite exists because twelve bugs shipped past an otherwise green suite once already.
+- **Tests.** 115 unit tests across 7 suites cover the matching algorithm (weights, alias normalisation, company normalisation, the zero-score filter, ranking), the JSON serialiser (BigInt conversion, Date preservation, nested structures), the Groq client and its model fallback chain, the email transport and recipient resolution, and 22 regression tests added after the self-review — the tracking pixel, the localhost guard, onboarding progress, CSV escaping, the resume size limit and the request schemas. The BigInt test exists because a schema change to `fundingTotalUsd` silently broke every API route that returned a startup, and that failure should not be able to recur unnoticed. The regression suite exists because twelve bugs shipped past an otherwise green suite once already.
 
 ---
 
@@ -257,7 +257,7 @@ The subject line is constrained to `[Commonality] | <name> interested in <compan
 | UI | **Tailwind CSS + shadcn/ui** | Accessible, unstyled-by-default primitives that stay owned by the repository rather than a dependency. |
 | Client state | **Zustand** | Onboarding progress is persisted to `localStorage` so a half-finished upload survives a refresh. |
 | Server state | **TanStack Query** | Caching and refetching for the founder lists. |
-| Testing | **Jest + React Testing Library** | 95 unit tests over the pure logic — the scoring function and the serialiser — where the real algorithmic risk lives. |
+| Testing | **Jest + React Testing Library** | 115 unit tests over the pure logic — the scoring function and the serialiser — where the real algorithmic risk lives. |
 | CI | **GitHub Actions** | Typecheck, lint and tests on every push. |
 | Hosting | **Vercel** | Git-push deploys, serverless functions, and a `/api/health` endpoint that reports database and email-transport reachability. |
 
@@ -327,7 +327,7 @@ Writing that test found a bug that the other two suites could not have found: th
 
 One operational note, because it explains how the live URL was served at the time of writing. Vercel's Hobby plan allows 100 production deployments per day, and that quota was spent during this build by a series of experimental deployments and deleted duplicate projects. Preview deployments were still available, so the live domain was pointed at a preview deployment through a Vercel alias rather than left pointing at a broken production build. The production environment variables were corrected at the same time. The quota has since reset and the live domain is served by an ordinary production deployment again.
 
-The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (95 tests across 7 suites) and `npm run build`, followed by `npm run smoke`, `npm run smoke:browser` and `npm run smoke:ux` against the deployed URL.
+The full local gate is `npm run typecheck`, `npm run lint`, `npm test` (115 tests across 7 suites) and `npm run build`, followed by `npm run smoke`, `npm run smoke:browser` and `npm run smoke:ux` against the deployed URL.
 
 
 
@@ -548,7 +548,7 @@ Where this could go if it were a real company rather than an assignment.
 | Emails are personalised, not generic | Every draft is generated from the user's and founder's specific shared facts |
 | No API keys in the repository | Verified by a secret scan over all release files |
 | Honest about trade-offs | Section 8 |
-| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (95 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks), `npm run smoke:ux` (12 live reviewer-journey checks), `npm run smoke:oauth` (5 live OAuth checks) |
+| Verification the reviewer can reproduce | `npm run typecheck`, `npm run lint`, `npm test` (115 tests), `npm run build`, `npm run smoke` (14 live API checks), `npm run smoke:browser` (14 live browser checks), `npm run smoke:ux` (12 live reviewer-journey checks), `npm run smoke:oauth` (5 live OAuth checks) |
 
 ## Appendix B — Repository map
 
@@ -568,7 +568,7 @@ Where this could go if it were a real company rather than an assignment.
 | `src/lib/tracking.ts` | Open-tracking pixel and the public-URL guard |
 | `app/api/health/route.ts` | Database and email-transport reachability |
 | `app/api/emails/send/route.ts` | Founder send, gated on a verified sending domain |
-| `src/lib/__tests__/` | 95 unit tests across 7 suites |
+| `src/lib/__tests__/` | 115 unit tests across 7 suites |
 | `scripts/e2e-smoke.js` | Authenticated end-to-end API smoke test against a live deployment (`npm run smoke`) |
 | `scripts/browser-smoke.js` | Browser-level smoke test against a live deployment (`npm run smoke:browser`) |
 | `scripts/ux-check.js` | Reviewer-journey smoke test: landing page → sign in → every page (`npm run smoke:ux`) |

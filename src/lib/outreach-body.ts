@@ -28,6 +28,27 @@ export function plainTextToHtml(text: string): string {
 }
 
 /**
+ * Make sure the email ends with the sender's name.
+ *
+ * The language model is told to sign with the user's name, but it regularly
+ * stops at "Best," and leaves the sign-off blank. A cold email with no
+ * name on it is the kind of detail a founder notices immediately, so the
+ * name is added here rather than left to the model.
+ */
+export function ensureSignOff(body: string, userName: string): string {
+  const trimmed = body.trim()
+  const name = userName.trim()
+
+  if (!name) return trimmed
+  if (/\b(?:best|regards|cheers|thanks|thank you|sincerely|yours|warm wishes)[,.!]?\s*$/i.test(trimmed)) {
+    return `${trimmed}\n${name}`
+  }
+  if (trimmed.toLowerCase().endsWith(name.toLowerCase())) return trimmed
+
+  return `${trimmed}\n\nBest,\n${name}`
+}
+
+/**
  * The body that goes to a founder.
  *
  * It is exactly what the candidate wrote. No product footer, no tracking

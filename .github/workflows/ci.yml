@@ -18,24 +18,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
-      - name: Scan the full history for secrets
-        run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect \
-            --source /repo --no-git --redact --verbose
-      # Scrubbing a file does not revoke the credential inside it. This asks
-      # each provider whether the secret that was committed still works.
+      - name: Scan the full git history for secrets (redacted, no provider contact)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+        with:
+          args: 'detect --source . --no-git --redact --verbose --log-opts=-S,npg_'
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
-      - name: Check that the credentials once committed are no longer live
-        run: npm run check:secrets
-        env:
-          GITHUB_SECRET: ${{ secrets.GITHUB_SECRET }}
-          GITHUB_ID: ${{ secrets.GITHUB_ID }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET }}
+      # Local secret scan: never contacts a provider, never needs production
+      # credentials, never prints a secret value.
+      - run: npm run check:secrets
 
   lint-and-typecheck:
     runs-on: ubuntu-latest

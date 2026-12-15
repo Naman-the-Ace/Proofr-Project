@@ -24,6 +24,7 @@ export type AdditionalDetails = {
 }
 
 export interface OnboardingState {
+  name?: string | null
   step: number
   resumeText: string
   extractedFacts: ExtractedFacts | null
@@ -31,12 +32,13 @@ export interface OnboardingState {
   completedSteps: number[]
   hasHydrated: boolean
   setStep: (step: number) => void
-  setResumeText: (text: string) => void
+  setResumeText: (resumeText: string) => void
   setExtractedFacts: (facts: ExtractedFacts) => void
   setAdditionalDetails: (details: AdditionalDetails) => void
   markStepComplete: (step: number) => void
-  setHasHydrated: (hydrated: boolean) => void
+  setHasHydrated: (hasHydrated: boolean) => void
   reset: () => void
+  restoreFromServer: () => Promise<void>
 }
 
 const initialState = {
@@ -46,6 +48,47 @@ const initialState = {
   additionalDetails: null,
   completedSteps: [],
   hasHydrated: false,
+}
+
+/*
+ * localStorage privacy.
+ *
+ * Resumes contain personal information, so resumeText, extractedFacts and
+ * additionalDetails are never written to localStorage. They live server-side
+ * in the UserProfile record (see app/api/upload and app/api/onboarding).
+ * localStorage keeps only non-sensitive progress: the current step, which
+ * steps are complete, and hydration state. A candidate can refresh and resume
+ * because restoreFromServer() re-hydrates facts from GET /api/profile.
+ */
+const persistibleState = (state: OnboardingState) => ({
+  step: state.step,
+  completedSteps: state.completedSteps,
+  hasHydrated: state.hasHydrated,
+})
+
+/*
+ * Remove sensitive resume information that an older version of the app wrote
+ * to localStorage. Runs once on the client after hydration.
+ */
+function scrubLegacyResumeData(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    const raw = window.localStorage.getItem('onboarding-storage')
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      (parsed.resumeText || parsed.extractedFacts || parsed.additionalDetails)
+    ) {
+      delete parsed.resumeText
+      delete parsed.extractedFacts
+      delete parsed.additionalDetails
+      window.localStorage.setItem('onboarding-storage', JSON.stringify(parsed))
+    }
+  } catch {
+    // Best-effort cleanup; never breaks onboarding.
+  }
 }
 
 export const useOnboardingStore = create<OnboardingState>()(
@@ -62,18 +105,48 @@ export const useOnboardingStore = create<OnboardingState>()(
         })),
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       reset: () => set(initialState),
+      restoreFromServer: async () => {
+        try {
+          const response = await fetch('/api/profile', { cache: 'no-store' })
+          if (!response.ok) return
+          const payload = (await response.json()) as {
+            name?: string | null
+            facts?: {
+              education?: string[]
+              companies?: string[]
+              skills?: string[]
+              interests?: string[]
+              hometown?: string
+              highSchool?: string
+              activities?: string[]
+              preferredSectors?: string[]
+            }
+          }
+          const facts = payload.facts || {}
+          const restored: ExtractedFacts = {
+            education: facts.education ?? [],
+            companies: facts.companies ?? [],
+            skills: facts.skills ?? [],
+            interests: facts.interests ?? [],
+            hometown: facts.hometown ?? '',
+            highSchool: facts.highSchool ?? '',
+            activities: facts.activities ?? [],
+          }
+          set({
+            name: payload.name ?? null,
+            extractedFacts: restored,
+          })
+        } catch {
+          // Restore is best-effort; starting fresh is always safe.
+        }
+      },
     }),
     {
       name: 'onboarding-storage',
-      partialize: (state) => ({
-        step: state.step,
-        resumeText: state.resumeText,
-        extractedFacts: state.extractedFacts,
-        additionalDetails: state.additionalDetails,
-        completedSteps: state.completedSteps,
-      }),
+      partialize: persistibleState,
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true)
+        scrubLegacyResumeData()
       },
     }
   )

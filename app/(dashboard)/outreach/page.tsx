@@ -256,7 +256,6 @@ export default function OutreachPage() {
                       key={email.id}
                       email={email}
                       onStatusChange={updateStatus}
-                      getStatusColor={getStatusColor}
                       canSendToFounder={canSendToFounder}
                       isSending={sendingId === email.id}
                       onSendToFounder={sendToFounder}
@@ -380,14 +379,12 @@ export default function OutreachPage() {
 function OutreachCard({
   email,
   onStatusChange,
-  getStatusColor,
   canSendToFounder,
   isSending,
   onSendToFounder,
 }: {
   email: OutreachEmail
   onStatusChange: (id: string, status: OutreachEmail['status']) => void
-  getStatusColor: (status: string) => string
   canSendToFounder: boolean
   isSending: boolean
   onSendToFounder: (email: OutreachEmail) => void
@@ -411,9 +408,6 @@ function OutreachCard({
               Test
             </Badge>
           )}
-          <Badge className={cn('text-xs shrink-0', getStatusColor(email.status))}>
-            {email.status}
-          </Badge>
         </div>
       </div>
       <p className="text-sm truncate text-muted-foreground mb-2">{email.subject}</p>
@@ -431,12 +425,13 @@ function OutreachCard({
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>{email.sentAt ? formatDate(email.sentAt) : 'Draft'}</span>
         <select
+          aria-label={`Status for ${email.founder.fullName}`}
           value={email.status}
           onChange={e => onStatusChange(email.id, e.target.value as OutreachEmail['status'])}
-          className="px-2 py-1 text-xs border border-input rounded bg-background"
+          className="px-2 py-1 text-xs border border-input rounded bg-background max-w-[110px]"
         >
           {['DRAFT', 'SENT', 'OPENED', 'REPLIED', 'MEETING_BOOKED'].map(s => (
-            <option key={s} value={s}>{s}</option>
+            <option key={s} value={s}>{s.replace('_', ' ')}</option>
           ))}
         </select>
       </div>

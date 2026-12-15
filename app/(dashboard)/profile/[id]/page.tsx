@@ -180,23 +180,23 @@ export default function ProfilePage() {
   return (
     <div className="max-w-4xl mx-auto">
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 space-y-6">
         <div>
-          <Button variant="outline" onClick={() => window.history.back()} className="mb-4">
+          <Button variant="outline" onClick={() => window.history.back()}>
             Back to Matches
           </Button>
-          <div className="flex items-center gap-4">
+          <div className="flex items-start gap-4">
             <Avatar className="h-16 w-16">
               <AvatarFallback className="text-2xl font-bold">
                 {founder.fullName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)}
               </AvatarFallback>
             </Avatar>
             <div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <h1 className="text-3xl font-bold">{founder.fullName}</h1>
                 <Badge variant="secondary">{founder.role}</Badge>
               </div>
-              <div className="flex items-center gap-4 mt-1 text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-4 mt-1 text-muted-foreground">
                 <Link href={`/profile/${founder.id}`} className="font-medium hover:text-primary flex items-center gap-1">
                   <Building2 className="h-4 w-4" />
                   {startup.name}
@@ -237,7 +237,7 @@ export default function ProfilePage() {
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="experience">Experience</TabsTrigger>
             <TabsTrigger value="education">Education</TabsTrigger>
-            <TabsTrigger value="email">Generate Email</TabsTrigger>
+            <TabsTrigger value="email">Email draft</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview">
@@ -431,8 +431,11 @@ export default function ProfilePage() {
                 {generatedEmail ? (
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium mb-1">Subject</label>
+                      <label htmlFor="email-subject" className="block text-sm font-medium mb-1">
+                        Subject
+                      </label>
                       <input
+                        id="email-subject"
                         type="text"
                         value={subjectDraft}
                         onChange={e => setSubjectDraft(e.target.value)}
@@ -440,8 +443,11 @@ export default function ProfilePage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1">Body</label>
+                      <label htmlFor="email-body" className="block text-sm font-medium mb-1">
+                        Body
+                      </label>
                       <textarea
+                        id="email-body"
                         value={bodyDraft}
                         onChange={e => setBodyDraft(e.target.value)}
                         rows={12}

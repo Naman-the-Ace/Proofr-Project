@@ -19,7 +19,7 @@ export function Header() {
         </Link>
 
         <nav className="hidden md:flex items-center space-x-6">
-          {session ? (
+          {session && (
             <>
               <Link href="/matches" className="text-sm font-medium hover:text-primary transition-colors">
                 Find People
@@ -29,15 +29,6 @@ export function Header() {
               </Link>
               <Link href="/outreach" className="text-sm font-medium hover:text-primary transition-colors">
                 Outreach
-              </Link>
-            </>
-          ) : (
-            <>
-              <Link href="/login" className="text-sm font-medium hover:text-primary transition-colors">
-                Sign In
-              </Link>
-              <Link href="/login">
-                <Button>Get Started</Button>
               </Link>
             </>
           )}
@@ -74,7 +65,7 @@ export function Header() {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <div className="hidden md:flex items-center space-x-2">
+            <div className="flex items-center space-x-2">
               <Link href="/login">
                 <Button variant="ghost">Sign In</Button>
               </Link>

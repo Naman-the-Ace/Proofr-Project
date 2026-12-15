@@ -6,6 +6,16 @@ import { sendToFounderSchema, parseBody } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
+/**
+ * Real founder sending is disabled by default. It is only allowed when the
+ * operator explicitly opts in AND every recipient is an individually verified
+ * mailbox. The Resend sandbox domain can only deliver to the account owner,
+ * so a real founder send also needs a verified custom sending domain.
+ */
+function realFounderSendingEnabled(): boolean {
+  return process.env.ENABLE_REAL_FOUNDER_SENDING?.trim().toLowerCase() === 'true'
+}
+
 function sendingDomainIsReady(): boolean {
   const from = process.env.RESEND_FROM?.trim() || ''
   // Resend's onboarding@resend.dev sandbox can only deliver to the account
@@ -27,6 +37,17 @@ export async function POST(request: Request) {
 
     const { founderId, subject, body } = parsed.data
 
+    if (!realFounderSendingEnabled()) {
+      return Response.json(
+        {
+          message:
+            'Real founder sending is disabled. Enable ENABLE_REAL_FOUNDER_SENDING to send to founders. Use "Send Test" to deliver to your own inbox instead.',
+          code: 'REAL_FOUNDER_SENDING_DISABLED',
+        },
+        { status: 503 }
+      )
+    }
+
     if (!sendingDomainIsReady()) {
       return Response.json(
         {
@@ -47,10 +68,16 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Founder not found' }, { status: 404 })
     }
 
-    const recipient = founder.verifiedEmail || founder.emailPattern
+    // Never silently send to an inferred address. An emailPattern is a guess
+    // built from the domain; it is not evidence a mailbox exists. Only a
+    // verifiedEmail - an address the domain's own MX host accepted - may be
+    // used for a real founder send.
+    const recipient = founder.verifiedEmail
     if (!recipient) {
       return Response.json(
-        { message: `No email address is known for ${founder.fullName}.` },
+        {
+          message: `No individually verified email is known for ${founder.fullName}. The inferred pattern (${founder.emailPattern ?? 'none'}) is not used for real sending.`,
+        },
         { status: 422 }
       )
     }

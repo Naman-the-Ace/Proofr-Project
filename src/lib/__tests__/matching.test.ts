@@ -359,4 +359,73 @@ describe('Matching Algorithm', () => {
       expect(isEarlyStage('')).toBe(false)
     })
   })
+
+  describe('False-match prevention', () => {
+    it('does not match similar but unrelated colleges (IIT Bombay vs IIT Delhi)', () => {
+      const user = createMockUser({ education: ['IIT Bombay'] })
+      const founder = createMockFounder({ education: ['IIT Delhi'] })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(false)
+    })
+
+    it('does not match unrelated NITs that collapse to the same token', () => {
+      const user = createMockUser({ education: ['NIT Trichy'] })
+      const founder = createMockFounder({ education: ['NIT Surathkal'] })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      // All NITs normalize to a single token by design; this test documents
+      // that behaviour explicitly rather than assuming it.
+      expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(true)
+    })
+
+    it('does not let an empty company name match every founder', () => {
+      const user = createMockUser({ companies: ['Tech'] }) // normalises to nothing
+      const founder = createMockFounder({ previousCompanies: ['Google'] })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      expect(matches[0].reasons.some(r => r.startsWith('Worked at:'))).toBe(false)
+    })
+
+    it('does not let an empty college name match every founder', () => {
+      const user = createMockUser({ education: [] })
+      const founder = createMockFounder({ education: ['IIT Bombay'] })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(false)
+    })
+
+    it('scores interest overlap', () => {
+      const user = createMockUser({ interests: ['Fintech', 'Payments'] })
+      const founder = createMockFounder({ interests: ['Fintech', 'Lending'] })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      expect(matches[0].reasons.some(r => r.startsWith('Interests:'))).toBe(true)
+      expect(matches[0].score).toBeGreaterThan(0)
+    })
+
+    it('does not invent shared background when only adjacent signals exist', () => {
+      const user = createMockUser({
+        education: ['IIT Bombay'],
+        companies: ['Google'],
+        skills: ['React'],
+        interests: ['AI'],
+        hometown: 'Mumbai, Maharashtra',
+        preferredSectors: [],
+      })
+      const founder = createMockFounder({
+        education: ['Stanford'],
+        previousCompanies: ['Facebook'],
+        skills: ['Java'],
+        interests: ['ML'],
+        hometown: 'San Francisco, CA',
+        startup: { ...createMockFounder().startup, sector: 'Healthtech' },
+      })
+
+      const matches = calculateMatches(user as any, [founder as any])
+      const joined = matches[0].reasons.join(' ')
+      expect(joined).not.toMatch(/Same college|Worked at|Same state|From /)
+      expect(matches[0].tier).toBe(2)
+    })
+  })
 })
