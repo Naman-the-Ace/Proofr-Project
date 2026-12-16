@@ -1,307 +1,245 @@
 # Proofr Engineering Remediation Report
 
-**Repository:** `C:\tmp\Proofr-Project` (GitHub: Naman-the-Ace/Proofr-Project, branch `main`)
-**Deployed URL:** https://proofr-project-9xxc.vercel.app
-**Status:** All local gates green. Changes are **uncommitted** (not committed or deployed, per instructions).
-
----
+- **Date:** December 16, 2026
+- **Repository:** `C:\tmp\Proofr-Project` (`Naman-the-Ace/Proofr-Project`, branch `main`)
+- **Base commit:** `4ba2123`
+- **Working state:** remediations are uncommitted; no commit, push, deployment, history rewrite, or provider credential change was performed.
 
 ## 1. Executive summary
 
-I completed a security-first remediation of the Proofr cold-email tool. The
-highest-risk issues (live leaked GitHub OAuth secret in git history, unsafe
-real-founder sending that could silently use inferred addresses, client-supplied
-profile facts trusted for email generation, resume text persisted to
-localStorage, and a Groq client that crashed imports when `GROQ_API_KEY` was
-unset) were fixed, tested, and verified. The full local gate passes:
-**115 tests / 7 suites**, lint clean, typecheck clean, production build
-compiles, and the new secret scanner passes.
+This pass addressed the failed Vercel deployment diagnosis, the Gitleaks workflow warning, AI-generation grounding, matching correctness/documentation, email/demo safety, and stale documentation.
 
-Nothing was committed or pushed; the working tree contains all changes ready
-for your review before the Dec 16 interview.
+Local verification is green:
 
----
+- **124 tests across 7 suites** pass.
+- ESLint reports no warnings or errors.
+- TypeScript typechecking passes.
+- The production Next.js build compiles and generates all routes.
+- The tracked-file secret scanner passes without contacting providers.
+- The CI YAML parses successfully and contains no unsupported Gitleaks `args` input.
+- `git diff --check` reports no whitespace errors (only Git's LF-to-CRLF notices on Windows).
 
-## 2. Every issue discovered
+The production deployment still **requires manual GitHub Actions secret configuration**. No live deployment, OAuth, SMTP, Resend, Groq, or browser smoke run was performed in this pass.
 
-### Security (highest priority)
-- The old GitHub OAuth client secret, once committed to git history, still
-  authenticated against GitHub's token endpoint (provider-side; not re-verified
-  by this remediation — see §3).
-- `scripts/check-compromised-secrets.js` contacted GitHub/Neon with leaked
-  credentials to prove they were dead — unsafe for CI and requires production
-  credentials.
-- `.env.local` / `.env.production.pull` / `.vercel` are untracked and gitignored
-  (good), but no central security documentation existed.
-- `send/route.ts` used `founder.verifiedEmail || founder.emailPattern`, i.e. it
-  would silently send a real email to an inferred address.
-- `generate/route.ts` accepted client-supplied `userFacts` and used them for
-  email generation (fabricated shared backgrounds possible).
-- `src/lib/onboarding.ts` persisted `resumeText`, `extractedFacts`,
-  `additionalDetails` to browser localStorage (personal resume data client-side).
-- `groq.ts` constructed `new Groq()` at module top level, which throws when
-  `GROQ_API_KEY` is absent — breaking imports in any environment without the
-  key (including unit tests).
-- `tracking.ts` `recordEmailOpen` unconditionally set status to `OPENED`, even
-  over manually-set `REPLIED`/`MEETING_BOOKED`.
-- No `SECURITY.md`.
+## 2. Vercel deployment diagnosis
 
-### AI generation
-- `buildFallbackEmail` contained "I have been following {company}'s work" — an
-  unsupported claim in both branches.
-- No Zod validation of model output; malformed JSON could reach the user.
-- `generateAIColdEmail` prompt instructed "Signs with the user's name" but the
-  model regularly stopped at "Best," with no name.
+### Evidence inspected
 
-### Matching
-- Logic was largely sound (weights, Jaccard, alias normalisation, empty-string
-  guards, deterministic ranking), but lacked tests for false-match prevention
-  (unrelated colleges, empty local parts, adjacent-vs-shared-background).
+- Recent `deploy.yml` runs were failing.
+- Latest inspected `main` push deployment run: **49575248406**.
+- Its build reached `amondnet/vercel-action@v25`; the actionable failure was:
 
-### Data / documentation
-- `docs/METHODOLOGY.md` §2 table claimed 50 founders / 16 sectors / 9 cities /
-  8 states / ~$40.2B — the CSV actually has 71 founders / 18 sectors / 11
-  cities / 9 states / ~$42.6B.
-- `README.md` claimed "Every address is MX-checked, SMTP-probed and
-  catch-all tested" (overstates verification) and described founder send as
-  only domain-gated (missing the new feature flag).
-- Test counts cited "95 tests" in several places; actual is 115.
-- `docs/METHODOLOGY.md` cost table invented "$30-$150 per 1,000" commercial
-  verification pricing with no source.
-- No `SECURITY.md`.
+```text
+Error: Input required and not supplied: vercel-token
+```
 
-### CI
-- `secret-scan` job required `GITHUB_SECRET`, `GITHUB_ID`, `DATABASE_URL`,
-  `NEXTAUTH_SECRET` as CI secrets and ran a provider-contact script.
+- `gh secret list` returned no repository secrets.
+- The corresponding main CI run **49575248365** had passed, including its build job. The deployment failure was therefore not diagnosed as a Next.js compilation failure.
 
----
+### Root cause and required action
 
-## 3. Every issue fixed
+The deploy workflow references the correct inputs, but the repository has no values for them. Add these repository Actions secrets under **GitHub → Settings → Secrets and variables → Actions**:
 
-### FIXED AND TESTED
-- **Secret scanner replaced** — `scripts/scan-secrets.js` (replaces
-  `check-compromised-secrets.js`). Scans tracked files for high-confidence
-  secret values, reports redacted `file:line` references, never prints a secret,
-  never contacts a provider, never needs production credentials. `npm run
-  check:secrets` passes.
-- **CI updated** — `.github/workflows/ci.yml` `secret-scan` job now runs gitleaks
-  (working tree + full history, redacted) plus `npm run check:secrets`; removed
-  the provider-contact step and the required production credentials.
-- **Real founder sending gated** — `app/api/emails/send/route.ts`:
-  `ENABLE_REAL_FOUNDER_SENDING` feature flag (default `false`), requires a
-  verified sending domain, and requires `Founder.verifiedEmail` (inferred
-  `emailPattern` is rejected with 422).
-- **Email generation trusts server profile only** —
-  `app/api/emails/generate/route.ts` no longer reads client `userFacts`; facts
-  come from the persisted `UserProfile`.
-- **Tracking status safety** — `src/lib/tracking.ts` `recordEmailOpen` no longer
-  downgrades `REPLIED`/`MEETING_BOOKED`; writes `openedAt` once.
-- **Groq client lazy** — `src/lib/groq.ts` no longer constructs `Groq` at module
-  load (was crashing imports without `GROQ_API_KEY`); client is created on first
-  use.
-- **Fallback email honest** — `src/lib/email-output.ts` `buildFallbackEmail`
-  removed "following {company}'s work"; no invented shared background.
-- **Model output validated** — `validateGeneratedEmail` (Zod schema) guards
-  subject/body presence, string type, and length limits; falls back to the
-  deterministic template on invalid output.
-- **Sign-off enforced** — `ensureSignOff` appends the user's name when the model
-  stops at "Best," (tested in `outreach-body.test.ts`).
-- **localStorage privacy** — `src/lib/onboarding.ts` persists only non-sensitive
-  progress (`step`, `completedSteps`, `hasHydrated`); resume facts stay
-  server-side; legacy resume data is scrubbed from localStorage on hydration;
-  `restoreFromServer()` re-hydrates facts from `GET /api/profile` so refresh
-  still works.
-- **Matching edge cases tested** — unrelated colleges don't match, empty company
-  / college names don't match everything, interest overlap scored, adjacent
-  never outranks shared background (`src/lib/__tests__/matching.test.ts`, +6
-  tests).
+1. `VERCEL_TOKEN`
+2. `VERCEL_ORG_ID`
+3. `VERCEL_PROJECT_ID`
 
-### FIXED BUT NOT VERIFIED IN PRODUCTION
-- All code changes are unverified against the live Vercel deployment (not
-  deployed in this session). Behavior with real `GROQ_API_KEY`/`RESEND_API_KEY`
-  at runtime has not been exercised end-to-end here.
+These values were not available and were not invented or hardcoded. Deployment remains **REQUIRES MANUAL ACTION** until they are configured and a new deployment run succeeds.
 
-### REQUIRES MANUAL ACTION (you, outside the repo)
-- **Rotate the GitHub OAuth app** — the historical secret still authenticates.
-  Delete the OAuth app in GitHub Developer Settings and register a new one with
-  callback URL
-  `https://proofr-project-9xxc.vercel.app/api/auth/callback/github`, then set
-  the new `GITHUB_ID`/`GITHUB_SECRET` in Vercel.
-- **Rotate the Neon database password** and update `DATABASE_URL` in Vercel.
-- **Generate a new `NEXTAUTH_SECRET`** (`openssl rand -base64 32`) and set it in
-  Vercel (invalidates existing sessions).
-- **Set `RESEND_FROM`** to a verified sending domain (SPF/DKIM/DMARC at your
-  registrar) if you want founder sending or test-send reliability in
-  production.
-- **Set `ENABLE_REAL_FOUNDER_SENDING="false"`** (default, safe) unless you
-  intentionally enable founder sends after the above.
-- **Force-push history cleanup** — git history still contains the old secrets.
-  Cleanup requires explicit approval; not performed here.
-- **Commit + deploy** — changes are uncommitted; run the local gate, commit,
-  push, and `npx vercel deploy --prod --yes`.
+## 3. Gitleaks warning remediation
 
-### NOT COMPLETED
-- None of the assigned remediation work is incomplete. The outstanding items
-  above are all provider-dashboard or commit/deploy actions outside the
-  repository.
+### Confirmed cause
 
----
+The successful CI run still emitted:
 
-## 4. Files modified
+```text
+Unexpected input(s) 'args', valid inputs are ['']
+```
 
-**Security / CI**
-- `scripts/scan-secrets.js` (new) — local secret scanner
-- `scripts/check-compromised-secrets.js` (deleted) — replaced by scanner
-- `.github/workflows/ci.yml` — safe secret scan, no provider credentials
-- `docs/SECURITY.md` (new) — security documentation + rotation checklist
+Official `gitleaks/gitleaks-action@v2` metadata declares no `args` input. Its source invokes Gitleaks with `--redact` and scans the pushed/PR commit range. The second workflow step's custom `args` were ignored, making it a duplicate of the first scan rather than the “full history” scan its label claimed.
 
-**Critical safety fixes**
-- `app/api/emails/send/route.ts` — `ENABLE_REAL_FOUNDER_SENDING` flag +
-  verifiedEmail-only recipient
-- `app/api/emails/generate/route.ts` — server profile only, no client facts
-- `src/lib/tracking.ts` — status-transition safety
-- `src/lib/onboarding.ts` — localStorage privacy + scrub + server re-hydration
-- `.env.example` — added `ENABLE_REAL_FOUNDER_SENDING` placeholder
+### Fix
 
-**AI / matching**
-- `src/lib/groq.ts` — lazy Groq client, fallback-email fix, output validation,
-  moved pure functions out
-- `src/lib/email-output.ts` (new) — `buildFallbackEmail`,
-  `validateGeneratedEmail`, `GeneratedEmail`, `generatedEmailSchema`,
-  `ExtractedFacts`
-- `src/lib/__tests__/groq.test.ts` — fallback + validation tests
-- `src/lib/__tests__/matching.test.ts` — false-match-prevention tests
+Updated `.github/workflows/ci.yml` to:
 
-**Docs**
-- `docs/METHODOLOGY.md` — corrected CSV statistics (71/18/11/9/~$42.6B), test
-  counts (115), removed invented pricing
-- `README.md` — honest founder-email description, feature-flag send docs,
-  added SECURITY.md link
-- `docs/DATABASE_NOTE.md` and `docs/email-verification-report.md` were already
-  accurate; no change needed
+- retain one supported `gitleaks/gitleaks-action@v2` scan;
+- retain `fetch-depth: 0`, `GITHUB_TOKEN`, and disabled SARIF artifact upload;
+- document the action's redacted pushed/PR-range behavior;
+- remove the duplicate step and unsupported `args` block;
+- retain `npm run check:secrets` as an independent tracked-file scan.
 
-**Tests**
-- `src/lib/__tests__/outreach-body.test.ts` — `ensureSignOff` tests (from prior
-  work, still present and passing)
+This removes the warning in configuration without disabling secret scanning or redaction. A post-change GitHub CI run is still required to verify the remote run itself.
 
----
+Related documentation and scanner output now describe pushed/PR-range scanning accurately instead of claiming full-history coverage.
 
-## 5. Security improvements
-- No provider contact with leaked credentials; local redaction-only scanning.
-- CI no longer requires production secrets for the secret-scan job.
-- Real founder sending off by default and verified-recipient-only.
-- Resume data kept off localStorage; legacy data scrubbed.
-- Profile APIs enforce user ownership.
-- Central `SECURITY.md` with rotation checklist.
+## 4. AI email-generation grounding
 
-## 6. AI generation improvements
-- Fallback email makes no unsupported "following" or shared-background claims.
-- Model output validated against a Zod schema; malformed output falls back to
-  the deterministic template.
-- Prompt instructs no invented backgrounds/relationships and a name sign-off;
-  sign-off is enforced in code regardless of model output.
-- Generation uses only the authenticated user's persisted profile.
-- Groq client is lazy; the app works without `GROQ_API_KEY` (deterministic
-  fallback).
+### Changes
 
-## 7. Matching improvements
-- Added 6 tests covering false-match prevention: unrelated colleges (IIT Bombay
-  vs IIT Delhi), empty company/college names, interest overlap scoring, and
-  adjacent-relevance never outranking shared background.
-- Existing weights (30/25/15/8/15/10/5), Jaccard similarity, alias normalisation,
-  empty-string guards, deterministic ranking, and MIN_RESULTS fallback preserved
-  and verified.
+- `app/api/emails/generate/route.ts` now accepts only `founderId`; the browser no longer fetches and submits profile facts for generation.
+- Candidate facts continue to come only from the authenticated user's persisted `UserProfile`.
+- Match evidence is recomputed from the current profile before every generation, preventing a stale `Match` row from introducing an outdated relationship.
+- Stored company description, sub-sector, and location are supplied to the writer. Demo draft generation uses the same inputs.
+- Shared-background evidence and situational/company context are separated in the prompt.
+- Prompt rules prohibit unsupported relationships, experiences, products, achievements, metrics, and company details.
+- `src/lib/email-output.ts` adds deterministic grounding checks:
+  - reject relationship phrases when no shared evidence exists;
+  - require supplied shared evidence in the opening of a shared-background draft;
+  - retain Zod subject/body validation.
+- Provider errors, malformed output, and grounding failures now use the deterministic fallback instead of failing the request or accepting the output.
+- Relationship-specific templates require the corresponding computed evidence and no longer use placeholders such as `our university`.
+- Template wording that implied unsupported following, prior working relationships, or current-sector employment was rewritten.
+- The API's `aiGenerated` value now reflects whether validated AI output was actually used, rather than merely whether an API key exists.
 
-## 8. Email verification improvements
-- `emailPattern` / `emailDeliverable` / `verifiedEmail` distinctions preserved;
-  real founder sending requires `verifiedEmail` only.
-- Tracking pixel never downgrades `REPLIED`/`MEETING_BOOKED`; `openedAt` written
-  once.
-- No claim that any mailbox is individually verified (0 proven, per the report).
+### Verification
 
-## 9. Data privacy improvements
-- localStorage persists only `step`, `completedSteps`, `hasHydrated`.
-- `resumeText`/`extractedFacts`/`additionalDetails` live server-side in
-  `UserProfile`.
-- Legacy localStorage resume data scrubbed on hydration.
-- `restoreFromServer()` re-hydrates from `GET /api/profile` (refresh-safe).
-- Profile read/update scoped to `session.user.id`.
+Groq tests cover unsupported relationship rejection, required shared evidence, honest fallback reporting, and refusal to render an alumni template without alumni evidence.
 
-## 10. Documentation corrections
-- `docs/METHODOLOGY.md`: 50→71 founders, 16→18 sectors, 9→11 cities,
-  8→9 states, ~$40.2B→~$42.6B funding, 2→7 stages with distribution,
-  50/50→71/71 LinkedIn & email, test counts 95→115, removed invented
-  "$30-$150/1,000" pricing.
-- `README.md`: honest founder-email description (pattern+inferred, not
-  verified), founder-send gated by flag + verified domain, added SECURITY.md.
-- `docs/DATABASE_NOTE.md` and `docs/email-verification-report.md` already
-  accurate (71 founders, 70/71 MX, 0 verified).
+These are safeguards, not a semantic proof of every generated sentence. Human review remains required.
 
-## 11. Tests added
-- `matching.test.ts`: 6 false-match-prevention tests.
-- `groq.test.ts`: fallback-email (2) + validateGeneratedEmail (6) tests.
-- Total: 115 tests across 7 suites (all passing).
+## 5. Matching implementation and documentation
 
-## 12. Tests executed
-- `npm test` → 7 suites, 115 tests, all passing.
-- `npm run lint` → clean.
-- `npm run typecheck` → clean.
-- `npm run check:secrets` → clean.
-- `npm run build` → compiles successfully.
+### Implementation corrections
 
-## 13. Production build result
-- `npm run build` (`prisma generate && next build`) compiles successfully.
+- Distinct NIT campuses are no longer collapsed into one normalized token, preventing false shared-college evidence such as NIT Trichy versus NIT Surathkal.
+- Displayed match scores are capped at 1.0 after base and adjacent contributions.
+- Regression tests now verify unrelated NIT campuses do not match and a maximum match remains capped.
 
-## 14. Remaining limitations
-- Real founder sending not end-to-end tested (requires verified domain +
-  feature flag; disabled by default).
-- No individual founder mailbox is verified (0 proven); port 25 is blocked in
-  this environment so direct SMTP probes cannot run here.
-- Git history still contains old secrets; cleanup requires explicit approval
-  (force push).
-- Scanned/image-only PDFs not supported (no OCR; documented).
-- Reply detection and meeting booking are manually maintained (no inbound
-  email integration).
+### Documentation reconciliation
 
-## 15. Manual credential rotation actions
-See `docs/SECURITY.md` §1 and the "REQUIRES MANUAL ACTION" section above:
-GitHub OAuth app (delete + re-create), Neon password, NEXTAUTH_SECRET,
-RESEND_FROM verified domain, ENABLE_REAL_FOUNDER_SENDING flag.
+README and methodology now describe the actual algorithm:
 
-## 16. Database migration instructions
-No schema changes were made; `prisma/schema.prisma` is unchanged from the
-prior working state. `prisma db push` has already been applied to the live
-Neon database. No migration is required for these code changes.
+- base weights 0.30/0.25/0.15-or-0.08/0.15/0.10/0.05;
+- Jaccard scaling for skills and interests;
+- Tier 1 shared background versus Tier 2 adjacent/company relevance;
+- half-weight adjacent contributions and the 0.01 company-level floor;
+- top-up behavior to 10 results when shared matches are insufficient;
+- sequential ranking, deterministic tie-breaking, full-catalogue recomputation, persistence, filtering, and pagination order;
+- scores as uncalibrated heuristics, not probabilities.
 
-## 17. Vercel deployment instructions
-1. Commit and push: `git add -A && git commit -m "..." && git push`.
-2. `npx vercel deploy --prod --yes` (do not use `vercel build --prod` on
-   Windows).
-3. Set the rotated secrets via `vercel env add ... --environment
-   "production,preview" --value "..." --sensitive --force --yes`.
-4. Re-run `npm run smoke:oauth` and `npm run check:secrets` after rotation.
+## 6. Email-sending and demo safety
 
-## 18. Outstanding risks
-- Historical GitHub OAuth secret still authenticates until you delete/re-create
-  the app (provider action).
-- Git history retains old secrets until a force-push cleanup (requires your
-  approval).
-- Live founder sends are disabled by default; enabling them requires a verified
-  Resend domain (you configure at your registrar) and the feature flag.
+### Founder sending
 
-## 19. Classification summary
-| Area | Status |
-|---|---|
-| Secret scanning + CI | FIXED AND TESTED |
-| Real founder sending gate | FIXED AND TESTED |
-| Server-profile email generation | FIXED AND TESTED |
-| Tracking status safety | FIXED AND TESTED |
-| Lazy Groq client | FIXED AND TESTED |
-| Honest fallback + output validation | FIXED AND TESTED |
-| localStorage privacy | FIXED AND TESTED |
-| Matching tests | FIXED AND TESTED |
-| Documentation / statistics | FIXED AND TESTED |
-| SECURITY.md | FIXED AND TESTED |
-| Credential rotation (provider dashboards) | REQUIRES MANUAL ACTION |
-| Git history cleanup | REQUIRES MANUAL ACTION (needs your approval) |
-| Commit + deploy | NOT COMPLETED (awaiting your instruction) |
+Centralized readiness checks in `src/lib/email.ts` now require:
+
+- `ENABLE_REAL_FOUNDER_SENDING="true"`;
+- Resend as the transport;
+- a custom, non-sandbox `RESEND_FROM` sender (domain verification remains a Resend dashboard requirement);
+- the existing per-recipient `Founder.verifiedEmail` check in the send route.
+
+Additional safeguards:
+
+- Demo/`@proofr.local` accounts cannot send to founders.
+- The outreach list uses the same opt-in/transport readiness logic as the send endpoint.
+- The UI shows the founder-send action only for a recipient with `verifiedEmail`.
+- SMTP and Resend sandbox are explicitly excluded from founder sending.
+- Existing records are reset to `DRAFT`/`sentAt: null` before a new provider attempt, preventing edited but unsent content from retaining an old `SENT` state.
+
+### Test sending
+
+- Resend sandbox behavior remains restricted to the configured test inbox.
+- Demo accounts now use `TEST_RECIPIENT_EMAIL` regardless of transport because `@proofr.local` is non-deliverable.
+- A demo test send without a real configured recipient returns `503 TEST_RECIPIENT_NOT_CONFIGURED` before creating/sending a record.
+
+### Demo consistency
+
+- Login copy now describes separate temporary accounts rather than a shared demo identity.
+- `.env.example` documents per-visitor accounts and the demo test-recipient requirement.
+- README/methodology/security docs match the implemented 24-hour opportunistic cleanup and independent per-visitor drafts/matches.
+
+Email helper tests cover sandbox/custom-domain/SMTP recipient behavior, demo override behavior, explicit opt-in, and transport readiness. No real email was sent during verification.
+
+## 7. Documentation corrections
+
+- Rewrote `README.md` around current setup, architecture, matching, grounding, sending, demo, validation, deployment, and limitations.
+- Rewrote `docs/METHODOLOGY.md` while preserving the nine required sections and removing stale algorithm, demo, test-count, model-size, and live-pass claims.
+- Reworked `docs/DATABASE_NOTE.md` to distinguish MX evidence from mailbox proof and correct the committed confidence-score distribution.
+- Updated `docs/SECURITY.md` for current Gitleaks scope, Vercel secrets, demo restrictions, and test/founder sending behavior.
+- Updated `docs/email-verification-report.md` and its generator so regenerated reports will not claim MX records prove deliverability.
+- Updated `CHANGELOG.md` and `scripts/scan-secrets.js` wording to stop claiming full-history Gitleaks scans.
+- Removed the unsupported MIT-license statement from the README because no license file is present.
+
+## 8. Validation results
+
+| Check | Result |
+| --- | --- |
+| `npm test -- --runInBand` | PASS — 7 suites, 124 tests |
+| `npm run lint` | PASS — no warnings/errors |
+| `npm run typecheck` | PASS |
+| `npm run check:secrets` | PASS — redacted tracked-file scan, no provider contact |
+| `npm run build` | PASS — Prisma 5.22 client generated; Next.js production build completed |
+| CI YAML parse with `js-yaml` | PASS — 5 secret-scan steps, no `args` input |
+| `git diff --check` | PASS — no whitespace errors |
+
+Not executed:
+
+- Live Vercel deployment or post-change GitHub Actions runs.
+- Live `smoke`, browser, UX, OAuth, onboarding, fresh-user, or demo-isolation suites.
+- Real Groq generation, OAuth exchange, SMTP/Resend delivery, DNS/SMTP founder verification, or database mutation.
+- `npm audit` remediation or dependency upgrades.
+
+## 9. Files changed
+
+### CI and operational documentation
+
+- `.github/workflows/ci.yml`
+- `CHANGELOG.md`
+- `scripts/scan-secrets.js`
+- `scripts/verify-emails.ts`
+
+### AI generation and matching
+
+- `src/lib/groq.ts`
+- `src/lib/email-output.ts`
+- `src/lib/templates.ts`
+- `src/lib/matching.ts`
+- `src/lib/demo-seed.ts`
+- `src/lib/validation.ts`
+- `app/api/emails/generate/route.ts`
+- `app/(dashboard)/profile/[id]/page.tsx`
+
+### Email and demo safety
+
+- `src/lib/email.ts`
+- `app/api/emails/route.ts`
+- `app/api/emails/send/route.ts`
+- `app/api/emails/send-test/route.ts`
+- `app/(dashboard)/outreach/page.tsx`
+- `app/(auth)/login/login-form.tsx`
+- `.env.example`
+
+### Tests
+
+- `src/lib/__tests__/groq.test.ts`
+- `src/lib/__tests__/email.test.ts`
+- `src/lib/__tests__/matching.test.ts`
+
+### Documentation
+
+- `README.md`
+- `docs/METHODOLOGY.md`
+- `docs/DATABASE_NOTE.md`
+- `docs/SECURITY.md`
+- `docs/email-verification-report.md`
+- `ENGINEERING_REPORT.md`
+
+No Prisma schema or dependency manifest changes were made, so no database migration is required for this pass.
+
+## 10. Remaining actions and risks
+
+### REQUIRES MANUAL ACTION
+
+1. Add `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` to GitHub repository Actions secrets, then run the deployment workflow and inspect its result.
+2. Commit and push these changes only after review; no Git mutation was performed here.
+3. After deployment, run the appropriate live OAuth/API/browser/demo smoke checks with deliberate provider/database access.
+4. Configure production application environment variables and the exact GitHub OAuth callback in their respective dashboards if not already correct.
+
+### Remaining limitations
+
+- The committed founder report has 0 individually verified mailboxes, so real founder sending remains unavailable for those rows.
+- No live provider behavior was verified in this pass.
+- Historical secret rotation/history-remediation requirements in `docs/SECURITY.md` were not re-verified or performed.
+- AI grounding checks reduce unsupported claims but do not replace human review or a labeled generation-quality evaluation.
+- The matching score remains an uncalibrated heuristic over a small, potentially stale curated dataset.
+- Bulk delivery safeguards, rate limiting, inbound reply detection, OCR, and a migration ladder remain future work.

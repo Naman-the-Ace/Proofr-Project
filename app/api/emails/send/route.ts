@@ -1,6 +1,11 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { sendTestEmail } from '@/lib/email'
+import {
+  sendTestEmail,
+  hasCustomResendSender,
+  isDemoAccountEmail,
+  isRealFounderSendingEnabled,
+} from '@/lib/email'
 import { composeFounderBodies } from '@/lib/outreach-body'
 import { sendToFounderSchema, parseBody } from '@/lib/validation'
 
@@ -9,25 +14,25 @@ export const dynamic = 'force-dynamic'
 /**
  * Real founder sending is disabled by default. It is only allowed when the
  * operator explicitly opts in AND every recipient is an individually verified
- * mailbox. The Resend sandbox domain can only deliver to the account owner,
- * so a real founder send also needs a verified custom sending domain.
+ * mailbox. A custom Resend sender must also be configured and verified in the
+ * provider dashboard. Demo accounts can only use test sends.
  */
-function realFounderSendingEnabled(): boolean {
-  return process.env.ENABLE_REAL_FOUNDER_SENDING?.trim().toLowerCase() === 'true'
-}
-
-function sendingDomainIsReady(): boolean {
-  const from = process.env.RESEND_FROM?.trim() || ''
-  // Resend's onboarding@resend.dev sandbox can only deliver to the account
-  // owner's own address, so a real founder send needs a verified domain.
-  return Boolean(from) && !from.includes('@resend.dev')
-}
 
 export async function POST(request: Request) {
   try {
     const session = await auth()
     if (!session?.user?.id || !session?.user?.email) {
       return Response.json({ message: 'Unauthorized' }, { status: 401 })
+    }
+
+    if (isDemoAccountEmail(session.user.email)) {
+      return Response.json(
+        {
+          message: 'Demo accounts can send test emails only. Sign in with your own account to send to a founder.',
+          code: 'DEMO_FOUNDER_SENDING_DISABLED',
+        },
+        { status: 403 }
+      )
     }
 
     const parsed = parseBody(sendToFounderSchema, await request.json())
@@ -37,7 +42,7 @@ export async function POST(request: Request) {
 
     const { founderId, subject, body } = parsed.data
 
-    if (!realFounderSendingEnabled()) {
+    if (!isRealFounderSendingEnabled()) {
       return Response.json(
         {
           message:
@@ -48,11 +53,11 @@ export async function POST(request: Request) {
       )
     }
 
-    if (!sendingDomainIsReady()) {
+    if (!hasCustomResendSender()) {
       return Response.json(
         {
           message:
-            'Real founder sends need a verified sending domain. RESEND_FROM is still the Resend sandbox, which can only deliver to your own address. Use "Send Test" for now.',
+            'Real founder sends need RESEND_API_KEY and a custom RESEND_FROM domain verified in Resend. The Resend sandbox and SMTP cannot be used for founder sends. Use "Send Test" for now.',
           code: 'SENDING_DOMAIN_NOT_VERIFIED',
         },
         { status: 503 }
@@ -89,7 +94,7 @@ export async function POST(request: Request) {
     const outreachEmail = existingEmail
       ? await prisma.outreachEmail.update({
           where: { id: existingEmail.id },
-          data: { subject, body, isTest: false },
+          data: { subject, body, status: 'DRAFT', sentAt: null, isTest: false },
         })
       : await prisma.outreachEmail.create({
           data: {

@@ -1,3 +1,4 @@
+import 'groq-sdk/shims/node'
 import { extractJsonObject } from '@/lib/json'
 import { validateGeneratedEmail, buildFallbackEmail } from '../email-output'
 
@@ -52,8 +53,8 @@ describe('buildFallbackEmail', () => {
   it('references the genuine shared background when one exists', () => {
     const email = buildFallbackEmail(params, true)
 
-    expect(email.body).toContain('same college: iit bombay')
-    expect(email.body).not.toContain('we both')
+    expect(email.body).toContain('share a connection to iit bombay')
+    expect(email.body).not.toContain('I noticed we same college')
     expect(email.subject).toContain('Same college: iit bombay')
     expect(email.body).toContain('Best,\nAarav Sharma')
   })
@@ -92,5 +93,96 @@ describe('validateGeneratedEmail', () => {
     expect(validateGeneratedEmail(null)).toBeNull()
     expect(validateGeneratedEmail('not an object')).toBeNull()
     expect(validateGeneratedEmail(undefined)).toBeNull()
+  })
+
+  it('rejects an invented shared relationship when no shared evidence exists', () => {
+    const result = validateGeneratedEmail(
+      {
+        subject: 'IIT Bombay connection',
+        body: 'Hi Priya,\n\nWe both studied at IIT Bombay. Would you be open to a call?',
+      },
+      { sharedBackground: false, sharedReasons: [] }
+    )
+
+    expect(result).toBeNull()
+  })
+
+  it('accepts a company-interest draft when no shared evidence exists', () => {
+    const email = {
+      subject: 'Vahan | Aarav Sharma interested in Mobility',
+      body: 'Hi Priya,\n\nI am interested in Vahan and would value your perspective on mobility. Would you be open to a call?',
+    }
+
+    expect(validateGeneratedEmail(email, {
+      sharedBackground: false,
+      sharedReasons: [],
+    })).toEqual(email)
+  })
+
+  it('requires the opening to reference supplied shared evidence', () => {
+    const grounding = {
+      sharedBackground: true,
+      sharedReasons: ['Same college: iit bombay'],
+    }
+    const grounded = {
+      subject: 'IIT Bombay | Aarav Sharma interested in Vahan',
+      body: 'Hi Priya,\n\nI noticed we share a connection to IIT Bombay. Would you be open to a call?',
+    }
+
+    expect(validateGeneratedEmail(grounded, grounding)).toEqual(grounded)
+    expect(validateGeneratedEmail({
+      ...grounded,
+      body: 'Hi Priya,\n\nI am interested in Vahan. Would you be open to a call?',
+    }, grounding)).toBeNull()
+  })
+})
+
+describe('generateColdEmail deterministic safeguards', () => {
+  const originalKey = process.env.GROQ_API_KEY
+  const params = {
+    userName: 'Aarav Sharma',
+    userEducation: ['IIT Bombay'],
+    userCompanies: ['Flipkart'],
+    userSkills: ['Payments'],
+    userInterests: ['Fintech'],
+    userHometown: 'Bengaluru, Karnataka',
+    userActivities: [],
+    founderName: 'Priya Mehta',
+    founderRole: 'CEO',
+    companyName: 'Vahan',
+    sector: 'Mobility',
+    companyDescription: 'Mobility platform',
+    companySubSector: 'Logistics',
+    companyLocation: 'Bengaluru, Karnataka',
+    founderEducation: [],
+    founderPreviousCompanies: [],
+    founderSkills: [],
+    matchReasons: [],
+  }
+
+  afterEach(() => {
+    process.env.GROQ_API_KEY = originalKey
+    if (originalKey === undefined) delete process.env.GROQ_API_KEY
+  })
+
+  it('reports deterministic fallback rather than claiming AI generation', async () => {
+    delete process.env.GROQ_API_KEY
+    const { generateColdEmail } = jest.requireActual<typeof import('@/lib/groq')>('@/lib/groq')
+
+    const email = await generateColdEmail(params)
+
+    expect(email.aiGenerated).toBe(false)
+    expect(email.body).toContain('Best,\nAarav Sharma')
+  })
+
+  it('does not render an alumni template without alumni evidence', async () => {
+    delete process.env.GROQ_API_KEY
+    const { generateColdEmail } = jest.requireActual<typeof import('@/lib/groq')>('@/lib/groq')
+
+    const email = await generateColdEmail({ ...params, templateId: 'alumni-connection' })
+
+    expect(email.aiGenerated).toBe(false)
+    expect(email.body).not.toMatch(/fellow|our university|alum/i)
+    expect(email.body).toContain('interested in mobility')
   })
 })

@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { jsonSafe } from '@/lib/json'
+import { canSendToFounder, isDemoAccountEmail } from '@/lib/email'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,13 +30,14 @@ export async function GET() {
     })
     const reasonsByFounder = new Map(matches.map(m => [m.founderId, m.reasons]))
 
-    // The Resend sandbox domain can only deliver to the account owner, so a
-    // real founder send is only possible once a custom domain is verified.
-    const resendFrom = process.env.RESEND_FROM?.trim() || ''
-    const canSendToFounder = Boolean(resendFrom) && !resendFrom.includes('@resend.dev')
+    // Keep the button behind the same opt-in and transport checks as the send
+    // endpoint. Demo accounts and unverified recipients never get a send button.
+    const founderSendingAvailable = canSendToFounder()
+      && Boolean(session.user.email)
+      && !isDemoAccountEmail(session.user.email || '')
 
     return Response.json(jsonSafe({
-      canSendToFounder,
+      canSendToFounder: founderSendingAvailable,
       emails: emails.map(email => ({
         ...email,
         matchReasons: reasonsByFounder.get(email.founderId) ?? [],

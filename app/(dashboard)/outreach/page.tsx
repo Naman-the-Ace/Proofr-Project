@@ -411,7 +411,7 @@ function OutreachCard({
         </div>
       </div>
       <p className="text-sm truncate text-muted-foreground mb-2">{email.subject}</p>
-      {canSendToFounder && email.status !== 'SENT' && email.status !== 'OPENED' && (
+      {canSendToFounder && email.founder.verifiedEmail && email.status !== 'SENT' && email.status !== 'OPENED' && (
         <Button
           size="sm"
           className="w-full mb-2"

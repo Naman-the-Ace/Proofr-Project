@@ -69,12 +69,12 @@ describe('Matching Algorithm', () => {
   describe('calculateMatches', () => {
     it('should return perfect match for identical profile', () => {
       const user = createMockUser()
-      const founder = createMockFounder()
+      const founder = createMockFounder({ skills: user.skills, interests: user.interests })
 
       const matches = calculateMatches(user as any, [founder as any])
 
       expect(matches).toHaveLength(1)
-      expect(matches[0].score).toBeGreaterThan(0.8)
+      expect(matches[0].score).toBe(1)
       expect(matches[0].reasons).toContain('Same college: iit bombay')
       expect(matches[0].reasons).toContain('Worked at: google')
       expect(matches[0].reasons).toContain('From Mumbai, Maharashtra')
@@ -369,14 +369,12 @@ describe('Matching Algorithm', () => {
       expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(false)
     })
 
-    it('does not match unrelated NITs that collapse to the same token', () => {
+    it('does not match unrelated NIT campuses', () => {
       const user = createMockUser({ education: ['NIT Trichy'] })
       const founder = createMockFounder({ education: ['NIT Surathkal'] })
 
       const matches = calculateMatches(user as any, [founder as any])
-      // All NITs normalize to a single token by design; this test documents
-      // that behaviour explicitly rather than assuming it.
-      expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(true)
+      expect(matches[0].reasons.some(r => r.startsWith('Same college:'))).toBe(false)
     })
 
     it('does not let an empty company name match every founder', () => {

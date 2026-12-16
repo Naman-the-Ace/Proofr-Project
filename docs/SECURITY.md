@@ -33,9 +33,9 @@ a secret in the repository.
 - `NEXTAUTH_URL` must be the deployed public origin in production
   (e.g. `https://<app>.vercel.app`), not `localhost`. Auth.js builds the
   GitHub authorization request from it; a mismatch breaks OAuth.
-- `RESEND_FROM` must be a verified sending domain. The Resend sandbox
-  (`onboarding@resend.dev`) can only deliver to the account owner, so real
-  founder sends are impossible until a custom domain is verified.
+- Real founder sending requires `RESEND_API_KEY` and a custom `RESEND_FROM`
+  domain verified in Resend. The Resend sandbox (`onboarding@resend.dev`) is
+  suitable only for test sends to the account owner's configured inbox.
 
 ## 3. Git history remediation
 
@@ -47,8 +47,8 @@ approval and a force push, and is deliberately not performed here.
 Instead of contacting providers with historical credentials (which transmits
 secrets), the repository now runs two safe checks:
 
-- `gitleaks` on the working tree and on full git history (`fetch-depth: 0`),
-  with redaction, in CI (`secret-scan` job).
+- `gitleaks` on the pushed/PR commit range (`fetch-depth: 0`), with redaction,
+  in CI (`secret-scan` job). The action does not accept a custom `args` input.
 - `npm run check:secrets` (`scripts/scan-secrets.js`), a local scanner that
   reports possible committed secret values as redacted `file:line`
   references. It never prints a secret value and never contacts an external
@@ -120,11 +120,15 @@ deployment environment variable.
 - Even when enabled, a founder send requires an individually verified
   recipient (`Founder.verifiedEmail`). Inferred `emailPattern` addresses are
   never used for real sending.
-- Test sends always go to the authenticated user's own inbox
-  (`resolveTestRecipient`), never to a founder.
-- `POST /api/emails/send` moves the `OutreachEmail` record to `SENT` only
-  after the provider accepts the message; failures leave the record as
-  `DRAFT`.
+- Test sends never go to a founder. They normally target the authenticated
+  user's inbox; Resend sandbox and non-deliverable demo accounts use the
+  operator-controlled `TEST_RECIPIENT_EMAIL`. A demo send without that
+  configuration is rejected with `503`.
+- Demo accounts cannot use real founder sending, even when the global flag is
+  enabled. Founder sending also requires Resend with a custom sender, not SMTP.
+- Both send routes reset edited records to `DRAFT` before contacting the
+  provider and move them to `SENT` only after provider acceptance; failures
+  leave the attempted content as `DRAFT`.
 - The founder email body contains exactly what the candidate wrote: no
   product footer, no tracking pixel, and no match reasons (match reasons
   describe the candidate's own profile).
@@ -143,8 +147,11 @@ deployment environment variable.
 
 - The production build runs `prisma generate && next build`. Prisma client
   generation is part of the build so the deployed schema matches the code.
-- CI runs on every push: secret scan, lint, typecheck, tests, and production
-  build. No production credentials are required for the unit-test job.
+- CI runs on pushes and pull requests to `main`: secret scan, lint, typecheck,
+  tests, and production build. No production credentials are required for the
+  unit-test job.
+- The separate Vercel deploy workflow requires `VERCEL_TOKEN`,
+  `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` repository Actions secrets.
 - Deploy with `npx vercel deploy --prod --yes`. Do not use `vercel build
   --prod` on Windows.
 

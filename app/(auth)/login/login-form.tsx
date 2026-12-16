@@ -139,8 +139,8 @@ function LoginForm({ demoEnabled }: { demoEnabled: boolean }) {
               </Button>
 
               <p className="text-center text-xs text-muted-foreground">
-                Opens a shared demo account with a completed profile so you can look around
-                immediately. Nothing you do here affects a real account.
+                Opens your own temporary demo account with a completed profile. Your drafts
+                stay separate from other reviewers and founder sending is disabled.
               </p>
 
               {demoError && (

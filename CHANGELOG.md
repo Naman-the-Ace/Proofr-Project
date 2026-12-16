@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `company-interest` template that opens on why the company is interesting and claims no overlap.
 - `sourceUrl` and `lastChecked` on every startup and founder row.
 - 22 regression tests covering the email-verification rules, including one that fails if an address is ever marked verified without a direct MX probe.
-- A `secret-scan` job in CI that runs gitleaks over the full history.
+- A `secret-scan` job in CI that runs gitleaks over the pushed/PR commit range with redaction.
 
 ### Changed
 - The dataset now holds 71 startups across 18 sectors, 11 cities and 9 states, up from 50. Every row carries a source.
@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `company-interest` template that opens on why the company is interesting and claims no overlap.
 - `sourceUrl` and `lastChecked` on every startup and founder row.
 - 22 regression tests covering the email-verification rules, including one that fails if an address is ever marked verified without a direct MX probe.
-- A `secret-scan` job in CI that runs gitleaks over the full history.
+- A `secret-scan` job in CI that runs gitleaks over the pushed/PR commit range with redaction.
 
 ### Changed
 - The dataset now holds 71 startups across 18 sectors, 11 cities and 9 states, up from 50. Every row carries a source.

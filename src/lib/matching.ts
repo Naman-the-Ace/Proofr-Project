@@ -59,9 +59,9 @@ function normalizeCollege(education: string[]): string[] {
         .replace(/\biit\s*[-\s]?\s*roorkee\b/g, 'iit roorkee')
         .replace(/\biit\s*[-\s]?\s*guwahati\b/g, 'iit guwahati')
         .replace(/\bbits\s*[-\s]?\s*pilani\b/g, 'bits pilani')
-        // Whole-word NIT only. The previous regex matched any word containing
-        // "nit", so "community" was mangled into "commun it".
-        .replace(/\bnit\b\s*[a-z]*/g, 'nit')
+        // Keep the campus suffix: collapsing every NIT to one token would
+        // fabricate matches between unrelated campuses. A bare "NIT" still
+        // matches a specific campus through the containment check below.
         .trim()
     )
     // An empty string here would match every other college.
@@ -126,10 +126,12 @@ export const SHARED_BACKGROUND_REASON_PREFIXES = [
   'Interests:',
 ]
 
+export function isSharedBackgroundReason(reason: string): boolean {
+  return SHARED_BACKGROUND_REASON_PREFIXES.some(prefix => reason.startsWith(prefix))
+}
+
 export function hasSharedBackground(reasons: string[]): boolean {
-  return reasons.some(reason =>
-    SHARED_BACKGROUND_REASON_PREFIXES.some(prefix => reason.startsWith(prefix))
-  )
+  return reasons.some(isSharedBackgroundReason)
 }
 
 export function calculateMatches(
@@ -286,7 +288,7 @@ export function calculateMatches(
       const allReasons = [...reasons, ...adjacentReasons]
       results.push({
         founderId: founder.id,
-        score: Math.round(combined * 100) / 100,
+        score: Math.min(1, Math.round(combined * 100) / 100),
         reasons:
           allReasons.length > 0
             ? allReasons

@@ -17,9 +17,9 @@ const PROJECT_ROOT = path.resolve(__dirname, '..')
  * secret value. Findings are reported as redacted file:line references only.
  *
  * Working-tree scan (high confidence): real-looking secret values in currently
- * tracked files fail the scan. Git-history rotation state is checked separately
- * in CI by gitleaks (fetch-depth: 0). History cleanup requires explicit
- * approval and is never performed here.
+ * tracked files fail the scan. Pushed/PR commit ranges are scanned separately
+ * in CI by gitleaks with redaction. History cleanup requires explicit approval
+ * and is never performed here.
  */
 
 const HIGH_CONFIDENCE_PATTERNS = [
@@ -127,8 +127,8 @@ function main() {
     `\n${failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECK(S) FAILED'}`
   )
   console.log(
-    'Git-history rotation state is checked separately in CI by gitleaks ' +
-    '(fetch-depth: 0). History cleanup requires explicit approval.'
+    'Pushed/PR commit ranges are scanned separately in CI by gitleaks with ' +
+    'redaction. History cleanup requires explicit approval.'
   )
   process.exit(failures === 0 ? 0 : 1)
 }

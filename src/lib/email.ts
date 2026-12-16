@@ -24,12 +24,32 @@ export function getEmailTransport(): EmailTransport {
   return resendApiKey ? 'resend' : 'smtp'
 }
 
+export function isDemoAccountEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith('@proofr.local')
+}
+
+export function isRealFounderSendingEnabled(): boolean {
+  return process.env.ENABLE_REAL_FOUNDER_SENDING?.trim().toLowerCase() === 'true'
+}
+
+export function hasCustomResendSender(): boolean {
+  // The dashboard still has to verify the domain; this check only establishes
+  // that founder sending would use Resend with a non-sandbox sender.
+  return getEmailTransport() === 'resend' && !resendFrom.toLowerCase().includes('@resend.dev')
+}
+
+export function canSendToFounder(): boolean {
+  return isRealFounderSendingEnabled() && hasCustomResendSender()
+}
+
 export function resolveTestRecipient(sessionEmail: string): string {
   const override = process.env.TEST_RECIPIENT_EMAIL?.trim()
   if (!override) return sessionEmail
 
-  const usingResendSandbox = getEmailTransport() === 'resend' && resendFrom.includes('@resend.dev')
-  return usingResendSandbox ? override : sessionEmail
+  const usingResendSandbox = getEmailTransport() === 'resend' && resendFrom.toLowerCase().includes('@resend.dev')
+  // Demo accounts use a reserved, non-deliverable domain. They always need an
+  // explicitly configured real inbox, regardless of the sending transport.
+  return usingResendSandbox || isDemoAccountEmail(sessionEmail) ? override : sessionEmail
 }
 
 function toHtmlBody(textBody: string): string {

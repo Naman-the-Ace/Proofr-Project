@@ -440,7 +440,7 @@ async function main() {
   lines.push('## What this report does and does not prove')
   lines.push('')
   lines.push(
-    'Every address in this database is **inferred from a pattern**, not read from a published contact page. The strongest claim this report supports is that the address is *deliverable* — the domain publishes MX records, so mail sent to it is accepted for delivery by a mail server.'
+    'Every address in this database is **inferred from a pattern**, not read from a published contact page. The strongest general claim this report supports is domain-level MX evidence. An MX record does not prove that the inferred mailbox exists or that a message will be delivered.'
   )
   lines.push('')
   lines.push(
@@ -450,7 +450,7 @@ async function main() {
   lines.push('## Summary')
   lines.push('')
   lines.push(`- Founders checked: **${checks.length}**`)
-  lines.push(`- Domains publishing MX records (address is deliverable): **${withMx}/${checks.length}**`)
+  lines.push(`- Domains publishing MX records (domain-level evidence only): **${withMx}/${checks.length}**`)
   lines.push(
     `- Addresses matching the canonical firstname@domain pattern: **${canonical}/${checks.length}**`
   )

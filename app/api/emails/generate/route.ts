@@ -1,7 +1,8 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { generateColdEmail, isAiConfigured } from '@/lib/groq'
+import { generateColdEmail } from '@/lib/groq'
 import { generateEmailSchema, parseBody } from '@/lib/validation'
+import { calculateMatches } from '@/lib/matching'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,16 +41,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // Get match reasons
-    const match = await prisma.match.findUnique({
-      where: {
-        userId_founderId: {
-          userId: session.user.id,
-          founderId,
-        },
-      },
-    })
-
     // Candidate facts come exclusively from the authenticated user's persisted
     // profile. Client-supplied facts are never trusted here: a caller could
     // fabricate a shared college or employer that does not exist.
@@ -61,6 +52,10 @@ export async function POST(request: Request) {
       hometown: userProfile.hometown ?? '',
       activities: userProfile.activities ?? [],
     }
+
+    // Recompute the evidence from the current profile instead of trusting a
+    // potentially stale Match row after the user edits their background.
+    const [currentMatch] = calculateMatches(userProfile, [founder])
 
     const email = await generateColdEmail({
       userName: userProfile.name || 'User',
@@ -74,10 +69,13 @@ export async function POST(request: Request) {
       founderRole: founder.role,
       companyName: founder.startup.name,
       sector: founder.startup.sector,
+      companyDescription: founder.startup.description || '',
+      companySubSector: founder.startup.subSector || '',
+      companyLocation: `${founder.startup.locationCity}, ${founder.startup.locationState}`,
       founderEducation: founder.education,
       founderPreviousCompanies: founder.previousCompanies,
       founderSkills: founder.skills,
-      matchReasons: match?.reasons || [],
+      matchReasons: currentMatch?.reasons || [],
     })
 
     // Update or create outreach email
@@ -110,10 +108,10 @@ export async function POST(request: Request) {
       email,
       subject: email.subject,
       body: email.body,
-      aiGenerated: isAiConfigured(),
-      note: isAiConfigured()
+      aiGenerated: email.aiGenerated,
+      note: email.aiGenerated
         ? null
-        : 'No AI key is configured, so this draft uses the deterministic template. Edit it before sending.',
+        : 'This draft uses the deterministic template because AI was unavailable or its output did not pass validation. Edit it before sending.',
     })
   } catch (error) {
     console.error('Email generation error:', error)

@@ -4,14 +4,14 @@ Generated: 2026-12-07T15:16:52.229Z
 
 ## What this report does and does not prove
 
-Every address in this database is **inferred from a pattern**, not read from a published contact page. The strongest claim this report supports is that the address is *deliverable* — the domain publishes MX records, so mail sent to it is accepted for delivery by a mail server.
+Every address in this database is **inferred from a pattern**, not read from a published contact page. The strongest general claim this report supports is domain-level MX evidence. An MX record does not prove that the inferred mailbox exists or that a message will be delivered.
 
 An individual mailbox existing is a stronger claim, and it is only recorded in `verifiedEmail` when the domain's **own MX host on port 25** accepted the address **and** rejected a deliberately random local part at that same host. A relay such as `smtp.gmail.com` cannot answer this question: it accepts any recipient it may relay to, so its answer describes the relay, not the recipient. This report therefore never treats a relay response as evidence.
 
 ## Summary
 
 - Founders checked: **71**
-- Domains publishing MX records (address is deliverable): **70/71**
+- Domains publishing MX records (domain-level evidence only): **70/71**
 - Addresses matching the canonical firstname@domain pattern: **71/71**
 - Direct MX probe on port 25: **0** tested, **0** accepted, **0** rejected, **0** inconclusive, **0** unreachable
 - Catch-all probe at the same MX host: **0** domains tested, **0** accept arbitrary addresses, **0** reject them, **0** inconclusive

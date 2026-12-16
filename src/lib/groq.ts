@@ -1,7 +1,7 @@
 import Groq from 'groq-sdk'
 import { DEFAULT_TEMPLATES, getDefaultTemplate, renderTemplate, EmailTemplate } from './templates'
 import { extractJsonObject } from './json'
-import { hasSharedBackground } from './matching'
+import { isSharedBackgroundReason } from './matching'
 import { ensureSignOff } from './outreach-body'
 import { buildFallbackEmail, validateGeneratedEmail, GeneratedEmail, ExtractedFacts } from './email-output'
 
@@ -132,12 +132,15 @@ export async function generateColdEmail(params: {
   founderRole: string
   companyName: string
   sector: string
+  companyDescription: string
+  companySubSector: string
+  companyLocation: string
   founderEducation: string[]
   founderPreviousCompanies: string[]
   founderSkills: string[]
   matchReasons: string[]
   templateId?: string
-}): Promise<{ subject: string; body: string }> {
+}): Promise<{ subject: string; body: string; aiGenerated: boolean }> {
   // Get template
   const template = params.templateId 
     ? DEFAULT_TEMPLATES.find(t => t.id === params.templateId) 
@@ -147,44 +150,77 @@ export async function generateColdEmail(params: {
     throw new Error('Template not found')
   }
 
-  // Build variables for template
-  const primaryCommonality = params.matchReasons[0] || 'share a background'
-  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
-  
+  const sharedReasons = params.matchReasons.filter(isSharedBackgroundReason)
+  const sharedBackground = sharedReasons.length > 0
+  const evidenceValue = (prefix: string) =>
+    sharedReasons.find(reason => reason.startsWith(prefix))?.slice(prefix.length).trim() || ''
+
+  // Template variables come from the same computed evidence as the prompt,
+  // never from placeholders such as "our university".
   const variables = {
     userName: params.userName,
     founderName: params.founderName,
     companyName: params.companyName,
     sector: params.sector,
-    commonality: primaryCommonality,
-    userContext,
-    college: params.userEducation.find(e => params.founderEducation.some(f => f.toLowerCase().includes(e.toLowerCase()))) || 'our university',
-    previousCompany: params.userCompanies.find(c => params.founderPreviousCompanies.some(f => f.toLowerCase().includes(c.toLowerCase()))) || 'our previous company',
-    hometown: params.userHometown,
-    skills: params.userSkills.filter(s => params.founderSkills.includes(s)).slice(0, 3).join(', '),
+    commonality: sharedReasons[0] || params.matchReasons[0] || 'share a background',
+    userContext: params.userCompanies[0]?.split(',')[0] || 'professional',
+    college: evidenceValue('Same college:'),
+    previousCompany: evidenceValue('Worked at:'),
+    hometown: evidenceValue('From '),
+    skills: evidenceValue('Skills:'),
   }
 
   // If using default template, use AI generation with template as guide.
-  // With no API key the tool stays usable: it falls back to the
-  // deterministic email instead of failing.
+  // Provider failures and output that fails schema/grounding validation use
+  // the same deterministic, evidence-based fallback as a missing API key.
   if (template.id === 'cold-outreach-v1' || !params.templateId) {
     let generated: GeneratedEmail
+    let aiGenerated = false
     if (isAiConfigured()) {
-      const ai = await generateAIColdEmail(params)
-      generated = validateGeneratedEmail(ai) ?? buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+      try {
+        const ai = await generateAIColdEmail(params)
+        const validated = validateGeneratedEmail(ai, { sharedBackground, sharedReasons })
+        if (validated) {
+          generated = validated
+          aiGenerated = true
+        } else {
+          generated = buildFallbackEmail(params, sharedBackground)
+        }
+      } catch {
+        generated = buildFallbackEmail(params, sharedBackground)
+      }
     } else {
-      generated = buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+      generated = buildFallbackEmail(params, sharedBackground)
     }
 
     return {
       subject: generated.subject,
       body: ensureSignOff(generated.body, params.userName),
+      aiGenerated,
     }
   }
 
-  // For custom templates, render with variables
+  const requiredEvidence: Record<string, keyof typeof variables | undefined> = {
+    'alumni-connection': 'college',
+    'former-colleague': 'previousCompany',
+    'hometown-connection': 'hometown',
+    'skill-based': 'skills',
+  }
+  const evidenceKey = requiredEvidence[template.id]
+
+  // A relationship-specific template is not allowed to manufacture its
+  // required relationship. Use the honest fallback when evidence is absent.
+  if (evidenceKey && !variables[evidenceKey]) {
+    const generated = buildFallbackEmail(params, sharedBackground)
+    return {
+      subject: generated.subject,
+      body: ensureSignOff(generated.body, params.userName),
+      aiGenerated: false,
+    }
+  }
+
   const rendered = renderTemplate(template, variables)
-  return validateGeneratedEmail(rendered) ?? rendered
+  return { ...(validateGeneratedEmail(rendered) ?? rendered), aiGenerated: false }
 }
 
 async function generateAIColdEmail(params: {
@@ -199,11 +235,18 @@ async function generateAIColdEmail(params: {
   founderRole: string
   companyName: string
   sector: string
+  companyDescription: string
+  companySubSector: string
+  companyLocation: string
   founderEducation: string[]
   founderPreviousCompanies: string[]
   founderSkills: string[]
   matchReasons: string[]
 }): Promise<{ subject: string; body: string }> {
+  const sharedReasons = params.matchReasons.filter(isSharedBackgroundReason)
+  const situationalReasons = params.matchReasons.filter(reason => !isSharedBackgroundReason(reason))
+  const sharedBackground = sharedReasons.length > 0
+
   const userBackground = `
 Education: ${params.userEducation.join(', ') || 'Not specified'}
 Companies: ${params.userCompanies.join(', ') || 'Not specified'}
@@ -214,39 +257,52 @@ Activities: ${params.userActivities.join(', ') || 'Not specified'}
 `
 
   const founderBackground = `
-Company: ${params.companyName} (${params.sector})
-Role: ${params.founderRole}
-Education: ${params.founderEducation.join(', ') || 'Not specified'}
-Previous: ${params.founderPreviousCompanies.join(', ') || 'Not specified'}
-Skills: ${params.founderSkills.join(', ') || 'Not specified'}
+Company: ${params.companyName}
+Sector: ${params.sector}
+Sub-sector: ${params.companySubSector || 'Not specified'}
+Company description: ${params.companyDescription || 'Not specified'}
+Company location: ${params.companyLocation || 'Not specified'}
+Founder role: ${params.founderRole}
+Founder education: ${params.founderEducation.join(', ') || 'Not specified'}
+Founder previous companies: ${params.founderPreviousCompanies.join(', ') || 'Not specified'}
+Founder skills: ${params.founderSkills.join(', ') || 'Not specified'}
 `
 
   const prompt = `
 You are writing a cold email from ${params.userName} to ${params.founderName}.
 
-USER BACKGROUND:
+USER BACKGROUND (source facts):
 ${userBackground}
 
-FOUNDER BACKGROUND:
+FOUNDER AND COMPANY BACKGROUND (source facts):
 ${founderBackground}
 
-COMMONALITIES FOUND: ${params.matchReasons.join('; ')}
+SHARED-BACKGROUND EVIDENCE (only these facts may be described as shared):
+${sharedReasons.join('; ') || 'None'}
+
+SITUATIONAL CONTEXT (never describe these as a shared background):
+${situationalReasons.join('; ') || 'None'}
+
+GROUNDING RULES:
+- Use only the facts above. Do not invent products, achievements, metrics, experiences, relationships or company details.
+- Do not claim the sender has followed the company, met the founder or worked with them unless that is explicitly stated above.
+- If a useful detail is marked "Not specified", write more generally instead of guessing.
 
 ${
-  hasSharedBackground(params.matchReasons)
+  sharedBackground
     ? `Write a concise, personal cold email (max 120 words) that:
-1. Opens with the SPECIFIC shared commonality (the first sentence must reference it)
-2. Shows genuine interest in their company (mention something specific about the company)
+1. Opens by referencing one item from SHARED-BACKGROUND EVIDENCE in the first sentence; do not add another shared fact
+2. Shows genuine interest using only the supplied company facts
 3. Has a clear, low-friction ask (15-min call / coffee chat)
 4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
 5. Ends with exactly "Best," on its own line and the user's name on the line after it
 
 Subject line format: [Commonality] | ${params.userName} interested in ${params.companyName}`
-    : `IMPORTANT: You have NO shared background with this founder. The list above contains only situational reasons (such as the company's city, sector or stage). You must NOT claim a shared college, employer, hometown or interest, and you must not use the word "both", "we both", or "we have both".
+    : `IMPORTANT: There is NO shared-background evidence. You must NOT claim a shared college, employer, hometown, skill, interest or relationship, and you must not use phrases such as "we both", "we share", "fellow alum" or "our time at".
 
 Write a concise, personal cold email (max 120 words) that:
-1. Opens with a genuine, specific reason for writing to THIS founder - what they are building, what their company does, or why their work interests the sender
-2. Names the company and what it does in a way that shows real understanding
+1. Opens with a genuine reason for writing to THIS founder using only the supplied company facts or situational context
+2. Names the company without inventing details about what it does
 3. Makes a clear, low-friction ask (a 15-minute chat about their journey)
 4. Sounds human, not templated - NO "I hope this email finds you well" or generic openings
 5. Ends with exactly "Best," on its own line and the user's name on the line after it
@@ -263,7 +319,10 @@ Return ONLY valid JSON:
 
   const content = await createJsonCompletion({
     messages: [
-      { role: 'system', content: 'You write personalized cold emails. Return only valid JSON.' },
+      {
+        role: 'system',
+        content: 'You write personalized cold emails using only supplied evidence. Never fabricate a fact or relationship. Return only valid JSON.',
+      },
       { role: 'user', content: prompt },
     ],
     temperature: 0.7,
@@ -273,33 +332,15 @@ Return ONLY valid JSON:
   try {
     return JSON.parse(content || '{}')
   } catch {
-    // The deterministic fallback must respect the same rule: no invented
-    // overlap when there is no shared background.
-    return buildFallbackEmail(params, hasSharedBackground(params.matchReasons))
+    return buildFallbackEmail(params, sharedBackground)
   }
 }
 
 export async function generateColdEmailWithTemplate(
   params: Parameters<typeof generateColdEmail>[0],
   template: EmailTemplate
-): Promise<{ subject: string; body: string }> {
-  const primaryCommonality = params.matchReasons[0] || 'share a background'
-  const userContext = params.userCompanies[0]?.split(',')[0] || 'professional'
-  
-  const variables = {
-    userName: params.userName,
-    founderName: params.founderName,
-    companyName: params.companyName,
-    sector: params.sector,
-    commonality: primaryCommonality,
-    userContext,
-    college: params.userEducation.find(e => params.founderEducation.some(f => f.toLowerCase().includes(e.toLowerCase()))) || 'our university',
-    previousCompany: params.userCompanies.find(c => params.founderPreviousCompanies.some(f => f.toLowerCase().includes(c.toLowerCase()))) || 'our previous company',
-    hometown: params.userHometown,
-    skills: params.userSkills.filter(s => params.founderSkills.includes(s)).slice(0, 3).join(', '),
-  }
-
-  return renderTemplate(template, variables)
+): Promise<{ subject: string; body: string; aiGenerated: boolean }> {
+  return generateColdEmail({ ...params, templateId: template.id })
 }
 
 export type { EmailTemplate } from './templates'

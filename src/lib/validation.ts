@@ -2,18 +2,8 @@ import { z } from 'zod'
 
 export const stringArray = z.array(z.string().trim().min(1)).max(50)
 
-export const userFactsSchema = z.object({
-  education: stringArray.optional().default([]),
-  companies: stringArray.optional().default([]),
-  skills: stringArray.optional().default([]),
-  interests: stringArray.optional().default([]),
-  hometown: z.string().trim().max(200).optional().default(''),
-  activities: stringArray.optional().default([]),
-})
-
 export const generateEmailSchema = z.object({
   founderId: z.string().trim().min(1, 'founderId is required'),
-  userFacts: userFactsSchema.optional(),
 })
 
 export const emailContentSchema = z.object({

@@ -75,21 +75,10 @@ export default function ProfilePage() {
     if (!founder) return
     setIsGeneratingEmail(true)
     try {
-      const userResponse = await fetch('/api/profile')
-      if (!userResponse.ok) throw new Error('Profile not found')
-      const userData = await userResponse.json()
-      if (userData.onboardingComplete === false) {
-        throw new Error('Complete your profile before generating emails')
-      }
-      const userFacts = userData.facts
-
       const response = await fetch('/api/emails/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          founderId: founder.id,
-          userFacts,
-        }),
+        body: JSON.stringify({ founderId: founder.id }),
       })
 
       if (!response.ok) {

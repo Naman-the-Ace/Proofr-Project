@@ -18,7 +18,7 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
     subject: '[{{commonality}}] | {{userName}} interested in {{companyName}}',
     body: `Hi {{founderName}},
 
-I noticed we both {{commonality}}. As a {{userContext}} interested in {{sector}}, I've been following {{companyName}}'s work in {{sector.toLowerCase()}}.
+I noticed this point in both of our backgrounds: {{commonality}}. As a {{userContext}} interested in {{sector}}, I'm interested in {{companyName}}'s work in {{sector.toLowerCase()}}.
 
 Would you be open to a 15-min call to discuss your journey? I'd love to learn from your experience.
 
@@ -34,9 +34,9 @@ Best,
     subject: '{{companyName}} | {{userName}} interested in {{sector}}',
     body: `Hi {{founderName}},
 
-I have been following {{companyName}}'s work in {{sector.toLowerCase()}}, and the problem you are solving is one I would like to learn more about.
+I am interested in {{companyName}}'s work in {{sector.toLowerCase()}}, and the problem you are solving is one I would like to learn more about.
 
-I am a {{userContext}} working in {{sector.toLowerCase()}}, and I would love to hear how you got to this point. Would you be open to a 15-minute call?
+I am a {{userContext}} interested in {{sector.toLowerCase()}}, and I would love to hear how you got to this point. Would you be open to a 15-minute call?
 
 Best,
 {{userName}}`,
@@ -66,9 +66,7 @@ Best,
     subject: 'From {{previousCompany}} to {{companyName}} | {{userName}}',
     body: `Hi {{founderName}},
 
-I saw you're now at {{companyName}} - congrats! I remember our time at {{previousCompany}} and wanted to reconnect.
-
-I'm currently {{userContext}} and would value your perspective on the {{sector}} landscape.
+I noticed we both have experience at {{previousCompany}}. I'm currently {{userContext}} and would value your perspective on the {{sector}} landscape and your work at {{companyName}}.
 
 Open to a brief call this week?
 
@@ -84,7 +82,7 @@ Best,
     subject: 'From {{hometown}} | {{userName}} interested in {{companyName}}',
     body: `Hi {{founderName}},
 
-I noticed you're also from {{hometown}}! As someone from {{hometown}} now working in {{sector}}, I've been following {{companyName}}'s journey.
+I noticed you're also from {{hometown}}! As someone from {{hometown}} interested in {{sector}}, I'm interested in {{companyName}}'s journey.
 
 Would you be open to a 15-min call? I'd love to hear about your path from {{hometown}} to building {{companyName}}.
 
@@ -100,9 +98,9 @@ Best,
     subject: '{{skills}} enthusiast | {{userName}} interested in {{companyName}}',
     body: `Hi {{founderName}},
 
-I see you've worked with {{skills}} at {{companyName}} - that's exactly my stack too! As a {{userContext}} passionate about {{skills}}, I've been following your work.
+I noticed that {{skills}} is part of both of our backgrounds. As a {{userContext}} interested in {{skills}}, I would value your perspective on the work you are doing at {{companyName}}.
 
-Would love to connect for a brief chat about how you're using {{skills}} at {{companyName}}.
+Would you be open to a brief chat about your experience?
 
 Best,
 {{userName}}`,

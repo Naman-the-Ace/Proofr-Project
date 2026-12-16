@@ -1,6 +1,6 @@
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { sendTestEmail, resolveTestRecipient } from '@/lib/email'
+import { sendTestEmail, resolveTestRecipient, isDemoAccountEmail } from '@/lib/email'
 import { composeTestBodies } from '@/lib/outreach-body'
 import { generateTrackingPixelHtml } from '@/lib/tracking'
 import { emailContentSchema, parseBody } from '@/lib/validation'
@@ -30,6 +30,17 @@ export async function POST(request: Request) {
       return Response.json({ message: 'Founder not found' }, { status: 404 })
     }
 
+    const recipient = resolveTestRecipient(session.user.email)
+    if (isDemoAccountEmail(recipient)) {
+      return Response.json(
+        {
+          message: 'Set TEST_RECIPIENT_EMAIL to a real inbox before using a demo test send.',
+          code: 'TEST_RECIPIENT_NOT_CONFIGURED',
+        },
+        { status: 503 }
+      )
+    }
+
     // Create or update the outreach email record. The status is only moved to
     // SENT once the provider actually accepts the message.
     const existingEmail = await prisma.outreachEmail.findFirst({
@@ -42,6 +53,8 @@ export async function POST(request: Request) {
           data: {
             subject,
             body,
+            status: 'DRAFT',
+            sentAt: null,
             isTest: true,
           },
         })
@@ -83,7 +96,7 @@ export async function POST(request: Request) {
     )
 
     const result = await sendTestEmail(
-      resolveTestRecipient(session.user.email),
+      recipient,
       subject,
       testBodies.text,
       testBodies.html
